@@ -116,8 +116,13 @@ def build() -> dict:
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863,      # teal
                            "WFWorkflowIconGlyphNumber": 59511},
         "WFWorkflowTypes": ["ActionExtension"],                       # share sheet
-        "WFWorkflowInputContentItemClasses": ["WFPhotoMediaContentItem",
-                                              "WFAVAssetContentItem"],
+        # "Images" + "Media" in the editor. WFImageContentItem is what makes the
+        # Photos share sheet list it — WFPhotoMediaContentItem alone did NOT
+        # (device report, 2026-11-28: shortcut installed, absent from Share).
+        "WFWorkflowInputContentItemClasses": ["WFImageContentItem",
+                                              "WFAVAssetContentItem",
+                                              "WFPhotoMediaContentItem",
+                                              "WFGenericFileContentItem"],
         "WFWorkflowHasShortcutInputVariables": True,
         "WFWorkflowOutputContentItemClasses": [],
         "WFQuickActionSurfaces": [],

@@ -4,6 +4,9 @@
 
 - The signed **Imager Motion Still** Shortcut is checked in and served at
   `/static/shortcut/`; the Motion tab links it.
+- Fix: the Shortcut didn't appear in the Photos share sheet — it accepted
+  only WFPhotoMediaContentItem; it now takes Images + Media
+  (WFImageContentItem, WFAVAssetContentItem). Re-signed.
 
 ## 0.2.0 — 2026-11-28
 

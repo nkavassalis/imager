@@ -82,7 +82,9 @@ def test_control_flow_is_balanced(wf):
 
 def test_runs_from_the_share_sheet_on_photos(wf):
     assert "ActionExtension" in wf["WFWorkflowTypes"]
-    assert "WFPhotoMediaContentItem" in wf["WFWorkflowInputContentItemClasses"]
+    # WFImageContentItem is what the Photos share sheet matches on (device-verified gap)
+    assert {"WFImageContentItem", "WFAVAssetContentItem"} <= set(
+        wf["WFWorkflowInputContentItemClasses"])
 
 
 def test_no_address_is_baked_in(wf):

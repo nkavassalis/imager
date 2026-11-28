@@ -172,7 +172,8 @@ hermetic tier takes ~1 min — most of it is the motion tests encoding real clip
   opaque hex CN (no name, email or phone; its one private extension is NULL).
   Re-inspect before committing a re-signed file — `people-who-know-me` mode
   embeds contact identity and must never be committed. The leaf cert expires
-  2027-12-21; fresh installs may be refused after that — re-sign before then.
+  2027-12-16 (re-signed 2026-11-28 with the share-sheet input fix); fresh
+  installs may be refused after that — re-sign before then.
 - **Fully locked, not smoothed.** Motion Stills' look is a *static* virtual
   camera. When the lock needs too much crop (< `GOOD_CROP` edge fraction),
   the shakiest end is trimmed first; below `MIN_CROP` it is an honest 400,
