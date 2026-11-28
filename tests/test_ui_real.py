@@ -283,3 +283,94 @@ def test_viewer_closes_on_veil_click(page, tmp_path):
     page.wait_for_selector("#viewer-overlay", state="visible", timeout=WAIT_MS)
     page.click("#viewer-overlay", position={"x": 5, "y": 5})     # the veil, not the sheet
     page.wait_for_selector("#viewer-overlay", state="hidden", timeout=WAIT_MS)
+
+
+# --- motion stills ----------------------------------------------------------------
+
+MOTION_WAIT_MS = 30000           # a clip is seconds of CPU work, not milliseconds
+
+
+def _clip_file(tmp_path: Path) -> Path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from helpers import shaky_clip
+    p = tmp_path / "IMG_0042.mp4"
+    p.write_bytes(shaky_clip(n=45, period=22, audio=True))
+    return p
+
+
+def test_motion_video_flow(page, tmp_path):
+    open_app(page)
+    page.set_viewport_size(MOBILE)
+    click_tab(page, "motion")
+    assert page.is_visible("#panel-motion")
+    page.set_input_files("#motion-file", str(_clip_file(tmp_path)))
+    page.wait_for_selector("#panel-motion .slot.filled", timeout=WAIT_MS)
+    page.click("#motion-go")
+    page.wait_for_selector("#result", state="visible", timeout=MOTION_WAIT_MS)
+    assert page.is_visible("#result-video") and page.is_hidden("#result-img")
+    src = page.get_attribute("#result-video", "src")
+    assert src.endswith("/file")
+    # the browser really decodes it (not just a tag with a URL)
+    page.wait_for_function(
+        "() => document.querySelector('#result-video').readyState >= 2", timeout=WAIT_MS)
+    assert "MP4" in page.inner_text("#result-meta")
+    page.screenshot(path=str(SHOTS / "motion_result_mobile.png"))
+    # gallery thumb is the poster, badged
+    click_tab(page, "gallery")
+    page.wait_for_selector("#gallery .thumb .badge.motion", timeout=WAIT_MS)
+    assert page.get_attribute("#gallery .thumb img", "src").endswith("/poster")
+    page.click("#gallery .thumb")
+    page.wait_for_selector("#viewer-overlay", state="visible", timeout=WAIT_MS)
+    assert page.is_visible("#viewer-video")
+    page.screenshot(path=str(SHOTS / "motion_viewer_mobile.png"))
+    page.click('[data-act="viewer-close"]')
+    page.wait_for_selector("#viewer-overlay", state="hidden", timeout=WAIT_MS)
+    assert page.console_messages == [], page.console_messages
+
+
+def test_motion_gif_flow(page, tmp_path):
+    open_app(page)
+    click_tab(page, "motion")
+    page.set_input_files("#motion-file", str(_clip_file(tmp_path)))
+    page.check('input[name="motion-output"][value="gif"]')
+    page.check('input[name="motion-loop"][value="0"]')
+    page.click("#motion-go")
+    page.wait_for_selector("#result", state="visible", timeout=MOTION_WAIT_MS)
+    assert page.is_visible("#result-img") and page.is_hidden("#result-video")
+    page.wait_for_function(
+        "() => document.querySelector('#result-img').naturalWidth > 0", timeout=WAIT_MS)
+    assert "GIF" in page.inner_text("#result-meta")
+    # share page plays it with zero JS
+    page.goto(BASE + page.get_attribute("#result-open", "href"), wait_until="networkidle")
+    assert page.is_visible("img.share-img")
+
+
+def test_motion_live_photo_still_explains(page, tmp_path):
+    open_app(page)
+    click_tab(page, "motion")
+    page.set_input_files("#motion-file", str(_make_jpeg(tmp_path / "live.jpg", 800, 600)))
+    page.click("#motion-go")
+    wait_toast(page, "Save as Video")
+    assert page.is_hidden("#result")
+    assert page.is_hidden("#motion-status"), "busy status must clear on failure"
+
+
+def test_slot_shows_preview_of_the_pick(page, tmp_path):
+    open_app(page)
+    page.set_viewport_size(MOBILE)
+    page.set_input_files("#ig-file", str(_make_jpeg(tmp_path / "pick.jpg", 1600, 1200)))
+    page.wait_for_selector("#panel-ig .slot.filled img.slot-preview", timeout=WAIT_MS)
+    assert "pick.jpg" in page.inner_text("#panel-ig .slot-name")
+
+
+def test_every_tab_fits_mobile(page):
+    """Five tabs + segmented controls + tiles: still no horizontal overflow."""
+    open_app(page)
+    page.set_viewport_size(MOBILE)
+    for tab in ("ig", "duo", "quad", "motion", "gallery"):
+        click_tab(page, tab)
+        page.wait_for_timeout(250)
+        width = page.evaluate("document.documentElement.scrollWidth")
+        assert width <= 390, f"{tab}: horizontal overflow {width}"
+        page.screenshot(path=str(SHOTS / f"tab_{tab}_mobile.png"))
+    assert page.console_messages == [], page.console_messages

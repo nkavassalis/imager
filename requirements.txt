@@ -1,3 +1,7 @@
 Flask>=3.0
-pillow>=10        # runtime: all compositing (imageops.py) and the icon generator
+pillow>=10        # runtime: all still compositing (imageops.py), GIF writing, icon generator
 pillow-heif>=0.16  # runtime: iPhone HEIC/HEIF decoding (without it Pillow reports HEIC as "MPO")
+# Motion stills (motion.py) — Nick OK'd "install whatever you need", 2026-11-28.
+av>=14            # PyAV: decode MOV/MP4 (HEVC incl.) + encode H.264 MP4; wheels bundle FFmpeg+x264
+numpy>=1.26       # frame arrays for the motion pipeline
+opencv-python-headless>=4.8  # KLT tracking, RANSAC homographies, warps (headless: no GUI libs)

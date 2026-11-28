@@ -1,7 +1,7 @@
 {
   "name": "Imager",
   "short_name": "Imager",
-  "description": "Photo toolkit: pad for Instagram, 2x and 4x collages, share links.",
+  "description": "Photo toolkit: pad for Instagram, 2x and 4x collages, motion stills, share links.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#141312",

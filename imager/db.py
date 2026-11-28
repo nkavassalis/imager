@@ -11,12 +11,13 @@ CREATE TABLE IF NOT EXISTS images (
   -- SQLite reuses the max rowid after a delete and a "new" image comes back
   -- as the deleted one from the browser cache (launch-day bug, 2026-11-28).
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind       TEXT NOT NULL,                -- 'ig' | 'duo' | 'quad'
-  filename   TEXT NOT NULL UNIQUE,         -- server-generated uuid.jpg inside the data dir
+  kind       TEXT NOT NULL,                -- 'ig' | 'duo' | 'quad' | 'motion'
+  filename   TEXT NOT NULL UNIQUE,         -- server-generated <uuid>.jpg|.gif|.mp4 in the data dir
   width      INTEGER NOT NULL,
   height     INTEGER NOT NULL,
   opts       TEXT NOT NULL DEFAULT '{}',   -- JSON of the options used (pad colour, etc.)
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  poster     TEXT                          -- motion only: <uuid>.jpg still for thumbnails
 );
 CREATE INDEX IF NOT EXISTS idx_images_sort ON images (created_at DESC, id DESC);
 """
@@ -31,7 +32,8 @@ _TABLE_SQL = """CREATE TABLE images_v2 (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 )"""
 
-KINDS = ("ig", "duo", "quad")
+KINDS = ("ig", "duo", "quad", "motion")
+_COLS = "id, kind, filename, width, height, opts, created_at, poster"
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -51,8 +53,10 @@ def init_db(conn: sqlite3.Connection) -> None:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Additive migrations only. New tables land via SCHEMA; this handles
-    existing ones (2026-11-28: rebuild once to add AUTOINCREMENT — ids feed
-    immutable cache URLs and must never be reassigned)."""
+    existing ones, in order:
+      1. rebuild once to add AUTOINCREMENT (ids feed immutable cache URLs and
+         must never be reassigned) — 2026-11-28;
+      2. add the nullable `poster` column (motion stills) — 2026-11-28."""
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='images'").fetchone()
     if row and "AUTOINCREMENT" not in (row["sql"] or "").upper():
@@ -65,6 +69,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                            "COMMIT;")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_images_sort "
                      "ON images (created_at DESC, id DESC)")
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(images)")}
+    if "poster" not in cols:
+        conn.execute("ALTER TABLE images ADD COLUMN poster TEXT")
 
 
 def path_of(conn: sqlite3.Connection) -> str:
@@ -73,11 +80,12 @@ def path_of(conn: sqlite3.Connection) -> str:
 
 
 def add_image(conn: sqlite3.Connection, kind: str, filename: str,
-              width: int, height: int, opts: str) -> dict:
+              width: int, height: int, opts: str, poster: str | None = None) -> dict:
     """opts is a JSON string already serialized by the caller."""
     cur = conn.execute(
-        "INSERT INTO images (kind, filename, width, height, opts) VALUES (?,?,?,?,?)",
-        (kind, filename, width, height, opts),
+        "INSERT INTO images (kind, filename, width, height, opts, poster) "
+        "VALUES (?,?,?,?,?,?)",
+        (kind, filename, width, height, opts, poster),
     )
     conn.commit()
     return get_image(conn, cur.lastrowid)
@@ -85,8 +93,7 @@ def add_image(conn: sqlite3.Connection, kind: str, filename: str,
 
 def get_image(conn: sqlite3.Connection, image_id: int) -> dict | None:
     row = conn.execute(
-        "SELECT id, kind, filename, width, height, opts, created_at "
-        "FROM images WHERE id=?",
+        f"SELECT {_COLS} FROM images WHERE id=?",
         (image_id,),
     ).fetchone()
     return dict(row) if row else None
@@ -104,27 +111,29 @@ def list_images(conn: sqlite3.Connection, before_id: int | None = None,
         if anchor is None:
             return []
         rows = conn.execute(
-            "SELECT id, kind, filename, width, height, opts, created_at FROM images "
+            f"SELECT {_COLS} FROM images "
             "WHERE (created_at, id) < (?, ?) "
             "ORDER BY created_at DESC, id DESC LIMIT ?",
             (anchor["created_at"], anchor["id"], limit),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT id, kind, filename, width, height, opts, created_at FROM images "
+            f"SELECT {_COLS} FROM images "
             "ORDER BY created_at DESC, id DESC LIMIT ?",
             (limit,),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def delete_image(conn: sqlite3.Connection, image_id: int) -> str | None:
-    """Delete the row and return the filename whose file the caller must now
-    remove (files have owners: the route deletes the file; a crash in between
-    leaves an orphan for the future maintenance sweep — see AGENTS.md TODO)."""
-    row = conn.execute("SELECT filename FROM images WHERE id=?", (image_id,)).fetchone()
+def delete_image(conn: sqlite3.Connection, image_id: int) -> list[str] | None:
+    """Delete the row and return the filenames (output, then poster if any)
+    whose files the caller must now remove — None if there was no such row.
+    Files have owners: the route deletes them; a crash in between leaves
+    orphans for the future maintenance sweep (AGENTS.md TODO)."""
+    row = conn.execute("SELECT filename, poster FROM images WHERE id=?",
+                       (image_id,)).fetchone()
     if row is None:
         return None
     conn.execute("DELETE FROM images WHERE id=?", (image_id,))
     conn.commit()
-    return row["filename"]
+    return [f for f in (row["filename"], row["poster"]) if f]

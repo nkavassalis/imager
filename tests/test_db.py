@@ -31,10 +31,33 @@ def test_limit_is_clamped(conn):
     assert len(db.list_images(conn, limit=99999)) == 3   # clamped to 500, only 3 exist
 
 
-def test_delete_returns_filename_once(conn):
+def test_delete_returns_filenames_once(conn):
     row = db.add_image(conn, "ig", "del.jpg", 10, 10, "{}")
-    assert db.delete_image(conn, row["id"]) == "del.jpg"
+    assert db.delete_image(conn, row["id"]) == ["del.jpg"]
     assert db.delete_image(conn, row["id"]) is None     # second delete: nothing
+
+
+def test_delete_hands_back_the_poster_too(conn):
+    """Motion outputs own two files (clip + poster); both are the GC handoff."""
+    row = db.add_image(conn, "motion", "clip.mp4", 10, 10, "{}", poster="still.jpg")
+    assert row["poster"] == "still.jpg"
+    assert db.delete_image(conn, row["id"]) == ["clip.mp4", "still.jpg"]
+
+
+def test_poster_column_is_added_to_existing_dbs(conn):
+    """A db from before motion stills has no poster column; init adds it."""
+    conn.executescript("DROP TABLE images; DROP INDEX IF EXISTS idx_images_sort;"
+                       "CREATE TABLE images (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                       " kind TEXT NOT NULL, filename TEXT NOT NULL UNIQUE,"
+                       " width INTEGER NOT NULL, height INTEGER NOT NULL,"
+                       " opts TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL"
+                       " DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));"
+                       "INSERT INTO images (kind, filename, width, height)"
+                       " VALUES ('ig', 'old.jpg', 10, 10);")
+    from imager.db import init_db
+    init_db(conn)
+    assert db.get_image(conn, 1)["poster"] is None
+    assert db.add_image(conn, "motion", "m.gif", 4, 4, "{}", poster="p.jpg")["poster"] == "p.jpg"
 
 
 def test_legacy_table_is_migrated_to_autoincrement(conn):

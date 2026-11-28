@@ -3,15 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if image %}Imager · {{ image.kind }}{% else %}Imager{% endif %}</title>
+<title>{% if image %}Imager · {{ title }}{% else %}Imager{% endif %}</title>
 <meta name="theme-color" content="#141312">
+{% if image %}
+<!-- Open Graph: Messages/WhatsApp unfurl a pasted link into a preview card.
+     Absolute URLs are required; they use whatever host the link was opened on. -->
+<meta property="og:title" content="Imager · {{ title }}">
+<meta property="og:image" content="{{ base_url }}{{ image.thumb_url }}">
+{% if image.mime.startswith('video/') %}
+<meta property="og:type" content="video.other">
+<meta property="og:video" content="{{ base_url }}{{ image.file_url }}">
+<meta property="og:video:type" content="{{ image.mime }}">
+<meta property="og:video:width" content="{{ image.width }}">
+<meta property="og:video:height" content="{{ image.height }}">
+{% else %}
+<meta property="og:type" content="website">
+{% endif %}
+{% endif %}
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
 </head>
 <body class="share-page">
 {% if image %}
   <main class="share-main">
-    <img class="share-img" src="{{ image.file_url }}" alt="shared image">
-    <p class="muted">{{ image.width }}&times;{{ image.height }} · {{ image.created_at }}</p>
+    <p class="share-brand"><span class="dot" aria-hidden="true"></span>Imager</p>
+    {% if image.mime.startswith('video/') %}
+    <!-- no JS: muted+playsinline is what lets iOS autoplay inline -->
+    <video class="share-img" src="{{ image.file_url }}" poster="{{ image.thumb_url }}"
+           width="{{ image.width }}" height="{{ image.height }}"
+           autoplay loop muted playsinline controls></video>
+    {% else %}
+    <img class="share-img" src="{{ image.file_url }}" alt="shared image"
+         width="{{ image.width }}" height="{{ image.height }}">
+    {% endif %}
+    <p class="muted">{{ title }} · {{ image.width }}&times;{{ image.height }} · {{ image.created_at }}</p>
     <p><a class="primary-link" href="{{ image.file_url }}" download>Download</a></p>
   </main>
 {% else %}

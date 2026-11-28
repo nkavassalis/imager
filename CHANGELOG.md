@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.2.0 — 2026-11-28
+
+- **Motion stills** — new tool, an open implementation of Google Research's
+  Motion Stills: upload a Live Photo's video (iPhone: Photos → Save as Video)
+  or a Google/Samsung Motion Photo, and get the clip back with the background
+  locked dead still while the subject moves. Optional seamless loop
+  (frame+velocity matched, crossfaded seam). Output **MP4** (H.264, faststart,
+  no audio; loops repeated to ≥ 4 s) or **GIF** (global palette, ordered
+  dither, static-pixel hold, transparent deltas). `POST /api/motion`.
+  Uploading a bare Live Photo still explains how to get the video.
+- Motion results store a JPEG poster (`images.poster`, additive migration),
+  served at `/image/<id>/poster`; files are served with Range support (iOS
+  video playback needs it); delete removes every file a row owns.
+- Path jail accepts `.jpg|.gif|.mp4` and is now strict about the exact
+  `<uuid-hex>.<ext>` shape.
+- **Fix: the request cap was 25 MB total**, so a 4× collage of four large
+  phone photos could 413 even though each was under the 25 MB per-file cap.
+  The request cap now covers four stills or one 80 MB clip.
+- **UI refresh**: photo pickers are tappable tiles with live previews laid out
+  like the result (stacked for 2×, a 2×2 grid for 4×); segmented controls;
+  icon tab bar with a frosted background; larger type; result card with
+  Share / Copy / Open / Make another; gallery badges; video-aware viewer
+  sheet. Share pages play video inline and carry Open Graph tags so links
+  unfurl in Messages. Every iOS scar (plain head, rigid shell, 16 px controls)
+  is unchanged and still contract-tested.
+- Hardening from review: 60 fps clips decimate evenly (no 1/3-frame
+  stutter); clips too short to loop play once instead of repeating a hard
+  cut; low-fps clips keep real time as GIFs; a subject-filled frame is an
+  honest 400, not an unlocked result; bounded Motion Photo scan and decode
+  work; motion queue capped (JSON 503 when busy); unexpected failures are a
+  generic JSON 500.
+- The Motion picker now shows **videos only** (picking the Live Photo still
+  was the common mistake).
+- **iOS Shortcut** for one-tap Live Photos from the share sheet:
+  `scripts/make_shortcut.py` generates it, `scripts/sign-shortcut.sh` signs it
+  on a Mac and can copy it to the server, where the Motion tab links it.
+  `/api/motion` also accepts the clip as the raw request body with options in
+  the query string, and returns an absolute `share_url`.
+- New runtime deps: PyAV, NumPy, OpenCV-headless.
+
 ## 0.1.3 — 2026-11-28
 
 - **Collages are no longer capped at 1080** (Nick: the cap belongs to the IG

@@ -236,3 +236,245 @@ def test_api_accepts_heic_upload(client):
                     content_type="multipart/form-data")
     assert r.status_code == 201
     assert r.get_json()["image"]["width"] == 1080
+
+
+# --- motion stills ----------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def clip():
+    from helpers import shaky_clip
+    return shaky_clip(n=45, period=22, audio=True)
+
+
+def make_motion(client, clip, **form):
+    data = {"file": (io.BytesIO(clip), "IMG_0042.MOV"), **form}
+    return client.post("/api/motion", data=data, content_type="multipart/form-data")
+
+
+def test_motion_video_create_and_serve(client, clip, app):
+    r = make_motion(client, clip, output="video", loop="1")
+    assert r.status_code == 201, r.get_json()
+    img = r.get_json()["image"]
+    assert img["kind"] == "motion" and img["mime"] == "video/mp4" and img["ext"] == ".mp4"
+    assert img["opts"]["output"] == "video" and img["opts"]["loop"] is True
+    assert img["thumb_url"].endswith("/poster")
+    f = client.get(img["file_url"])
+    assert f.status_code == 200 and f.mimetype == "video/mp4"
+    assert "immutable" in f.headers["Cache-Control"]
+    assert f.data[4:8] == b"ftyp"
+    p = client.get(img["thumb_url"])
+    assert p.status_code == 200 and p.mimetype == "image/jpeg"
+    with Image.open(io.BytesIO(p.data)) as im:
+        assert im.size == (img["width"], img["height"])
+
+
+def test_motion_video_supports_range_requests(client, clip):
+    """iOS Safari will not play an MP4 from a server that ignores Range."""
+    img = make_motion(client, clip).get_json()["image"]
+    r = client.get(img["file_url"], headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206 and len(r.data) == 100
+    assert r.headers["Content-Range"].startswith("bytes 0-99/")
+
+
+def test_motion_gif(client, clip):
+    r = make_motion(client, clip, output="gif", loop="0")
+    assert r.status_code == 201, r.get_json()
+    img = r.get_json()["image"]
+    assert img["mime"] == "image/gif" and img["opts"]["loop"] is False
+    f = client.get(img["file_url"])
+    assert f.mimetype == "image/gif" and f.data[:6] in (b"GIF89a", b"GIF87a")
+
+
+def test_motion_defaults_are_looped_video(client, clip):
+    img = make_motion(client, clip).get_json()["image"]
+    assert img["opts"]["output"] == "video" and img["opts"]["loop"] is True
+
+
+def test_motion_share_page_plays_video(client, clip):
+    img = make_motion(client, clip).get_json()["image"]
+    page = client.get(img["url"]).data
+    assert b"<video" in page and b"playsinline" in page and b"muted" in page
+    assert b'og:video' in page and b"/poster" in page
+
+
+def test_still_share_page_has_og_image(client):
+    img = make_one(client)
+    page = client.get(img["url"]).data
+    assert b'property="og:image"' in page and b"<video" not in page
+
+
+def test_motion_delete_removes_clip_and_poster(client, clip, app):
+    import os
+
+    from imager import db as dbmod
+    img = make_motion(client, clip).get_json()["image"]
+    c = dbmod.connect(app.config["DB_PATH"])
+    row = dbmod.get_image(c, img["id"])
+    c.close()
+    files = [os.path.join(app.config["DATA_DIR"], row[k]) for k in ("filename", "poster")]
+    assert all(os.path.isfile(f) for f in files)
+    assert client.delete(f"/api/images/{img['id']}").status_code == 200
+    assert not any(os.path.exists(f) for f in files)
+
+
+def test_still_has_no_poster_route(client):
+    img = make_one(client)
+    assert img["thumb_url"] == img["file_url"]
+    assert client.get(f"/image/{img['id']}/poster").status_code == 404
+
+
+@pytest.mark.parametrize("form,needle", [
+    ({"output": "webm"}, "output"),
+    ({"loop": "maybe"}, "loop"),
+])
+def test_motion_rejects_bad_options(client, clip, form, needle):
+    r = make_motion(client, clip, **form)
+    assert r.status_code == 400 and needle in r.get_json()["error"]
+
+
+def test_motion_requires_file(client):
+    r = client.post("/api/motion", data={"output": "gif"}, content_type="multipart/form-data")
+    assert r.status_code == 400 and "file" in r.get_json()["error"]
+
+
+def test_motion_live_photo_still_is_a_helpful_400(client):
+    pytest.importorskip("pillow_heif")
+    from helpers import heic
+    r = client.post("/api/motion", data=one("file", heic(800, 600), "IMG_0001.HEIC"),
+                    content_type="multipart/form-data")
+    assert r.status_code == 400 and "Save as Video" in r.get_json()["error"]
+
+
+def test_motion_garbage_is_json_400(client):
+    r = client.post("/api/motion", data=one("file", b"\x00garbage" * 500, "x.mov"),
+                    content_type="multipart/form-data")
+    assert r.status_code == 400 and r.is_json
+
+
+def test_motion_photo_upload(client, clip):
+    from helpers import motion_photo
+    r = client.post("/api/motion", data=one("file", motion_photo(clip), "PXL_0001.MP.jpg"),
+                    content_type="multipart/form-data")
+    assert r.status_code == 201, r.get_json()
+
+
+def test_gallery_lists_motion_with_poster_thumbs(client, clip):
+    make_motion(client, clip, output="gif")
+    make_one(client)
+    imgs = client.get("/api/images").get_json()["images"]
+    kinds = {i["kind"]: i for i in imgs}
+    assert kinds["motion"]["thumb_url"].endswith("/poster")
+    assert kinds["ig"]["thumb_url"].endswith("/file")
+
+
+# --- path jail (Invariant 3) ----------------------------------------------------------
+
+@pytest.mark.parametrize("name", [
+    "../x.jpg", "a/b.jpg", "a\\b.jpg", ".hidden.jpg", "x.png", "x.mp4.sh",
+    "0123456789abcdef0123456789abcdef.jpg.bak", "NOTHEX0123456789abcdef0123456789.jpg",
+    "", "0123456789abcdef0123456789abcdef.JPG",
+])
+def test_safe_image_path_rejects(tmp_path, name):
+    from imager.web import _safe_image_path
+    with pytest.raises(ValueError):
+        _safe_image_path(str(tmp_path), name)
+
+
+@pytest.mark.parametrize("ext", [".jpg", ".gif", ".mp4"])
+def test_safe_image_path_accepts_stored_names(tmp_path, ext):
+    from imager.web import _safe_image_path
+    p = _safe_image_path(str(tmp_path), "0123456789abcdef0123456789abcdef" + ext)
+    assert p.startswith(str(tmp_path.resolve()))
+
+
+def test_safe_image_path_rejects_symlink_escape(tmp_path):
+    import os
+
+    from imager.web import _safe_image_path
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"x")
+    jail = tmp_path / "jail"
+    jail.mkdir()
+    os.symlink(outside, jail / ("a" * 32 + ".jpg"))
+    with pytest.raises(ValueError):
+        _safe_image_path(str(jail), "a" * 32 + ".jpg")
+
+
+def test_request_cap_fits_four_full_size_stills(app):
+    """Regression (0.2.0): the request cap used to equal the 25 MB PER-FILE cap,
+    so four big phone photos in one 4x request 413'd before any per-file check."""
+    from imager import imageops, motion
+    cap = app.config["MAX_CONTENT_LENGTH"]
+    assert cap >= 4 * imageops.MAX_INPUT_BYTES
+    assert cap >= motion.MAX_MOTION_BYTES
+
+
+def test_oversized_request_is_json_413(app):
+    app.config["MAX_CONTENT_LENGTH"] = 1024
+    r = app.test_client().post("/api/ig", data={
+        "file": (io.BytesIO(landscape()), "big.jpg")}, content_type="multipart/form-data")
+    assert r.status_code == 413 and r.is_json and r.get_json()["error"]
+
+
+def test_motion_queue_full_is_json_503(monkeypatch, tmp_path):
+    from imager import web
+    monkeypatch.setattr(web, "MOTION_QUEUE", 0)       # every slot "taken"
+    c = web.create_app(str(tmp_path / "q.sqlite"), str(tmp_path / "q")).test_client()
+    r = c.post("/api/motion", data=one("file", b"x" * 100, "x.mov"),
+               content_type="multipart/form-data")
+    assert r.status_code == 503 and r.is_json and "busy" in r.get_json()["error"]
+
+
+def test_motion_internal_failure_is_json_500_without_details(client, monkeypatch, clip):
+    from imager import motion
+
+    def boom(*a, **k):
+        raise ValueError("internal detail /some/path")
+    monkeypatch.setattr(motion, "make_motion_still", boom)
+    r = client.post("/api/motion", data=one("file", clip, "c.mp4"),
+                    content_type="multipart/form-data")
+    assert r.status_code == 500 and r.is_json
+    assert "detail" not in r.get_json()["error"]
+
+
+def test_motion_accepts_a_raw_body_with_query_options(client, clip):
+    """The iOS Shortcut path: the clip IS the body, options in the query."""
+    r = client.post("/api/motion?output=gif&loop=0", data=clip,
+                    content_type="video/quicktime")
+    assert r.status_code == 201, r.get_json()
+    j = r.get_json()
+    assert j["image"]["mime"] == "image/gif" and j["image"]["opts"]["loop"] is False
+    assert j["share_url"].startswith("http://") and j["share_url"].endswith(j["image"]["url"])
+
+
+def test_motion_raw_body_empty_is_json_400(client):
+    r = client.post("/api/motion", data=b"", content_type="video/mp4")
+    assert r.status_code == 400 and "file" in r.get_json()["error"]
+
+
+def test_motion_picker_is_video_only(client):
+    import re
+    html = client.get("/").get_data(as_text=True)
+    m = re.search(r'<input id="motion-file"[^>]*accept="([^"]+)"', html)
+    assert m and m.group(1) == "video/*"
+
+
+def test_shortcut_link_only_when_the_signed_file_exists(client, app):
+    import os
+
+    from imager import web
+    path = os.path.join(app.static_folder, web.SHORTCUT_FILE)
+    if os.path.exists(path):
+        pytest.skip("a real signed shortcut is installed in this checkout")
+    assert 'id="shortcut-link"' not in client.get("/").get_data(as_text=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        open(path, "wb").close()
+        html = client.get("/").get_data(as_text=True)
+        assert 'id="shortcut-link"' in html and "Imager%20Motion%20Still.shortcut" in html
+    finally:
+        os.remove(path)
+        os.rmdir(os.path.dirname(path))

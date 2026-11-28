@@ -1,12 +1,14 @@
 """Image compositing — Pillow only, pure functions, no SQL, no Flask.
 
-Three tools (see AGENTS.md "Design decisions"):
-  resize_for_ig   landscape (any) photo padded on a solid colour to a 1080x1080
-                  square — Instagram feed posts reject landscape, so we letterbox.
-  collage_two     two photos normalized to the same width, stacked vertically
-                  (a "fat portrait": two 4:3 landscapes -> 1080x~1620).
+Three still tools (see AGENTS.md "Design decisions"; motion stills live in
+motion.py):
+  resize_for_ig   any photo padded on a solid colour to a 1080x1080 square —
+                  Instagram feed posts reject landscape, so we letterbox.
+  collage_two     two photos at a common width (the smaller one's — never
+                  upscaled), stacked vertically: two 4032x3024 shots -> 4032x6048.
   collage_four    four photos, all the same orientation (no mixed), 2x2 grid,
-                  each cover-cropped to a common tile aspect (their median).
+                  each cover-cropped to a common tile aspect (their median),
+                  tile width = the minimum source width.
 
 Every output is a JPEG byte string, quality JPEG_QUALITY.
 """
