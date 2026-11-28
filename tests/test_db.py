@@ -35,3 +35,24 @@ def test_delete_returns_filename_once(conn):
     row = db.add_image(conn, "ig", "del.jpg", 10, 10, "{}")
     assert db.delete_image(conn, row["id"]) == "del.jpg"
     assert db.delete_image(conn, row["id"]) is None     # second delete: nothing
+
+
+def test_legacy_table_is_migrated_to_autoincrement(conn):
+    """A db created before the AUTOINCREMENT fix must be rebuilt in place:
+    rows survive, and the next insert gets a fresh id, not the reused max."""
+    legacy = conn.execute("SELECT sql FROM sqlite_master WHERE name='images'").fetchone()
+    assert "AUTOINCREMENT" in legacy["sql"].upper()          # fresh dbs via SCHEMA
+    # simulate a legacy db: drop and recreate without AUTOINCREMENT, seed a row
+    conn.executescript("DROP TABLE images; DROP INDEX IF EXISTS idx_images_sort;"
+                       "CREATE TABLE images (id INTEGER PRIMARY KEY, kind TEXT NOT NULL,"
+                       " filename TEXT NOT NULL UNIQUE, width INTEGER NOT NULL,"
+                       " height INTEGER NOT NULL, opts TEXT NOT NULL DEFAULT '{}',"
+                       " created_at TEXT NOT NULL);"
+                       "INSERT INTO images (id, kind, filename, width, height, created_at)"
+                       " VALUES (7, 'ig', 'old.jpg', 1080, 1080, '2026-01-01T00:00:00Z');")
+    from imager.db import init_db
+    init_db(conn)                                             # runs _migrate
+    row = db.get_image(conn, 7)
+    assert row and row["filename"] == "old.jpg"               # data survived
+    new = db.add_image(conn, "ig", "new.jpg", 1080, 1080, "{}")
+    assert new["id"] > 7                                      # no reuse of 7

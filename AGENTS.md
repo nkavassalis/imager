@@ -19,7 +19,10 @@ is the perimeter's job.
 ## Layout
 
 ```
-run.py                     CLI entrypoint; defaults: 0.0.0.0:8124, ./data/
+run.py                     human-facing shim (calls imager.__main__)
+imager/__main__.py         service entrypoint — the service ALWAYS launches as
+                           `python -m imager` (argv must never contain run.py;
+                           cross-project pattern-kill immunity, see skill)
 imager/db.py               ALL SQL. images table, keyset paging on (created_at, id).
 imager/imageops.py         All Pillow compositing. Pure functions, no Flask, no disk.
 imager/web.py              create_app(db_path, data_dir). Thin routes, hygiene, JSON-only API errors.
@@ -29,10 +32,12 @@ imager/static/app.js       one script: tabs, create flows, gallery, share/copy, 
 imager/static/style.css    dark-only tokens, rigid shell, bottom sheets
 imager/static/manifest.webmanifest + icons (generated)
 scripts/make_icons.py      regenerate favicon/apple-touch/manifest icons (Pillow)
+scripts/serve-loop.sh      supervised loop (no-init box); honours .no-serve
 scripts/gate.sh            the REAL push gate (both tiers + lint + secret scan)
 scripts/secret-scan.sh     staged/range secret scan
 tests/                     hermetic tier + `-m ui` Playwright tier
 data/                      gitignored: sqlite + created JPEGs (real photos — never commit)
+imager.log, .no-serve      gitignored: loop log + maintenance flag
 ```
 
 ## How to run
@@ -40,9 +45,20 @@ data/                      gitignored: sqlite + created JPEGs (real photos — n
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt \
     && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python run.py            # 0.0.0.0:8124 — LAN/WireGuard reachable by design
-.venv/bin/python run.py --host 127.0.0.1   # loopback-only dev
+.venv/bin/python -m imager         # 0.0.0.0:8124 — LAN/WireGuard reachable by design
+.venv/bin/python -m imager --host 127.0.0.1   # loopback-only dev
 ```
+
+### Serving for real (this box has no init)
+
+The live service runs under `scripts/serve-loop.sh` (loop respawns the server
+~3s), re-ensured by cron every 5 min via `/etc/profile.d/zz-ensure-imager.sh`
+(which also runs at every login). Installed 2026-11-28. Verify with
+`ss -tlnp | grep :8124` (one listener) — **never** `pgrep -f run.py` style
+patterns; the ui test tier raises `.no-serve` to take the watchdog down while
+it owns the port, and its kill pattern is project-scoped (`imager/scripts/serve-loo[p].sh`)
+because a generic one once collateral-killed the filmNotes watchdog. Do not
+launch the server bare or with plain nohup — orphaned processes get killed here.
 
 Open `http://<host>:8124/`. First run: empty gallery, three tool tabs.
 
@@ -54,7 +70,7 @@ Open `http://<host>:8124/`. First run: empty gallery, three tool tabs.
 .venv/bin/python -m ruff check .        # lint (also in the gate)
 ```
 
-Current state: 56 hermetic passing + 1 intentional skip (theme contract —
+Current state: 58 hermetic passing + 1 intentional skip (theme contract —
 dark-only app), 10 browser tests passing, ruff clean. Python 3.12 / Flask 3.x /
 Chromium (Playwright 1.63.0, chromium-1243 cache).
 
@@ -133,6 +149,15 @@ Chromium (Playwright 1.63.0, chromium-1243 cache).
 11. **Form controls compute to 16px** (iOS focus-zoom shatters the rigid shell) —
     contract-tested for the file inputs, which are the only controls.
 12. **Mixed-orientation 4× is a 400, not a silent fix** (Nick's spec).
+13. **Image ids are never reassigned** — `images.id` is `AUTOINCREMENT` and
+    `_migrate()` rebuilds legacy tables to enforce it. `/image/<id>/file` is
+    served `Cache-Control: immutable`, so a reused id would resurrect a deleted
+    image from the browser cache. Launch-day scar (2026-11-28): without
+    AUTOINCREMENT SQLite reused the max rowid, and "delete then create" returned
+    the deleted photo from cache. Regression: `test_deleted_id_is_never_reassigned`
+    + `test_legacy_table_is_migrated_to_autoincrement`. If you ever drop
+    AUTOINCREMENT or shorten that cache lifetime without changing the URL,
+    these tests fail loudly — do not weaken them.
 
 ## Conventions
 
@@ -189,9 +214,10 @@ from the template before granting any tools.
 
 ## Guardrails in effect
 
-- REAL: gate via `.githooks/pre-push` → `scripts/gate.sh` (hermetic + ui + ruff +
-  compileall + secret scan). No repo exists on GitHub yet; creating it, choosing
-  the org (`nkavassalis` vs `evulnet`), and visibility are ask-first.
+- REAL: pushed to GitHub **private** under the `nkavassalis` org (Nick chose the
+  org 2026-11-28; visibility private unless he says otherwise). Gate via
+  `.githooks/pre-push` → `scripts/gate.sh` (hermetic + ui + ruff + compileall +
+  secret scan). `gh auth status` must show `nkavassalis` before any push.
 - No auth in the app by design; the perimeter (WireGuard) owns access. Do not add
   login forms, sessions, or tokens without Nick.
 - Public-forever: no secrets, hostnames, IPs, home paths, topology, or live user

@@ -6,7 +6,11 @@ import sqlite3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS images (
-  id         INTEGER PRIMARY KEY,
+  -- AUTOINCREMENT is load-bearing, not tidiness: /image/<id>/file is served
+  -- Cache-Control: immutable, so an id must NEVER be reassigned. Without it
+  -- SQLite reuses the max rowid after a delete and a "new" image comes back
+  -- as the deleted one from the browser cache (launch-day bug, 2026-11-28).
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
   kind       TEXT NOT NULL,                -- 'ig' | 'duo' | 'quad'
   filename   TEXT NOT NULL UNIQUE,         -- server-generated uuid.jpg inside the data dir
   width      INTEGER NOT NULL,
@@ -16,6 +20,16 @@ CREATE TABLE IF NOT EXISTS images (
 );
 CREATE INDEX IF NOT EXISTS idx_images_sort ON images (created_at DESC, id DESC);
 """
+
+_TABLE_SQL = """CREATE TABLE images_v2 (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,
+  filename   TEXT NOT NULL UNIQUE,
+  width      INTEGER NOT NULL,
+  height     INTEGER NOT NULL,
+  opts       TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+)"""
 
 KINDS = ("ig", "duo", "quad")
 
@@ -31,7 +45,26 @@ def connect(path: str) -> sqlite3.Connection:
 
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _migrate(conn)
     conn.commit()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive migrations only. New tables land via SCHEMA; this handles
+    existing ones (2026-11-28: rebuild once to add AUTOINCREMENT — ids feed
+    immutable cache URLs and must never be reassigned)."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='images'").fetchone()
+    if row and "AUTOINCREMENT" not in (row["sql"] or "").upper():
+        conn.executescript("BEGIN;"
+                           f"{_TABLE_SQL};"
+                           "INSERT INTO images_v2 SELECT id, kind, filename, width,"
+                           " height, opts, created_at FROM images;"
+                           "DROP TABLE images;"
+                           "ALTER TABLE images_v2 RENAME TO images;"
+                           "COMMIT;")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_images_sort "
+                     "ON images (created_at DESC, id DESC)")
 
 
 def path_of(conn: sqlite3.Connection) -> str:

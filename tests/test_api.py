@@ -2,6 +2,7 @@
 import io
 
 from helpers import landscape, portrait, square
+from PIL import Image
 
 
 def one(name, blob, filename="photo.jpg"):
@@ -204,3 +205,23 @@ def test_file_route_404_for_missing_id(client):
 def test_index_page_serves(client):
     r = client.get("/")
     assert r.status_code == 200 and b"id=\"bottombar\"" in r.data
+
+
+# --- id-reuse / cache trap (regression, 2026-11-28) ------------------------------
+
+def test_deleted_id_is_never_reassigned(client):
+    """Delete the newest image and create another: it MUST get a fresh id.
+    Reusing the id reuses /image/<id>/file — a URL the browser caches forever
+    (immutable) — so the user 'creates a new image' and gets the deleted one
+    back from cache. This was the launch-day bug."""
+    from io import BytesIO
+    a = client.post("/api/ig", data=one("file", landscape(1600, 1200, (201, 42, 31))),
+                    content_type="multipart/form-data").get_json()["image"]
+    assert client.delete(f"/api/images/{a['id']}").status_code == 200
+    b = client.post("/api/ig", data=one("file", landscape(1600, 1200, (31, 120, 201))),
+                    content_type="multipart/form-data").get_json()["image"]
+    assert b["id"] != a["id"], "id was reused — immutable cache URLs now collide"
+    body = client.get(b["file_url"]).data
+    with Image.open(BytesIO(body)) as im:
+        px = im.convert("RGB").getpixel((540, 540))
+    assert abs(px[2] - 201) < 10 and abs(px[0] - 31) < 10, "served the OLD cached bytes"

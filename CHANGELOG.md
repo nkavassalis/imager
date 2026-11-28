@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 — 2026-11-28
+
+- **Fix: deleting then creating an image returned the deleted one.** SQLite
+  reused the max rowid, so the new image got the deleted id — and
+  `/image/<id>/file` is cached `immutable`, so the browser served the dead
+  bytes. `images.id` is now `AUTOINCREMENT` (with an in-place migration for
+  existing dbs); ids are never reassigned. Regression-tested at db and API
+  tiers.
+- Service topology: `python -m imager` + `scripts/serve-loop.sh` + profile.d
+  bootstrap + cron watchdog (see AGENTS.md); ui tier now hands the port over
+  via `.no-serve` and only ever kills its own project's loop.
+
 ## 0.1.0 — 2026-11-28
 
 Initial release.

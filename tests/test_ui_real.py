@@ -18,6 +18,7 @@ House rules baked in below — do not remove:
   * screenshots go to tests/screenshots/ (gitignored — they can hold live data)
 """
 import io
+import re
 import socket
 import subprocess
 import sys
@@ -36,6 +37,38 @@ except ImportError:
 pytestmark = [pytest.mark.ui, pytest.mark.skipif(not HAVE_PW, reason="playwright not installed")]
 
 ROOT = Path(__file__).resolve().parents[1]
+NO_SERVE = ROOT / ".no-serve"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def maintenance_flag():
+    """The watchdog owns the port (long-running-services skill): raise the
+    .no-serve flag, take down loop+server if any, run the suite, then restore.
+    Module scope — per-test flag churn races the loop's restart path.
+    Kill by exact listener pid / bracketed argv match, never pkill -f."""
+    NO_SERVE.write_text("ui test tier\n")
+    # stop THE IMAGER loop only — the pattern is project-scoped and bracketed
+    # (a bare /serve-loo[p].sh/ would kill filmNotes' watchdog too; observed
+    # 2026-11-28). Never pkill -f.
+    subprocess.run(
+        f"ps -eo pid=,args= | awk '/{ROOT.name}[/]scripts[/]serve-loo[p][.]sh/ {{print $1}}'"
+        " | xargs -r kill",
+        shell=True, check=False)
+    for _ in range(20):                       # stop a listening server if any
+        out = subprocess.run("ss -ltnp 2>/dev/null | grep ':8124 '",
+                             shell=True, capture_output=True, text=True).stdout
+        if not out:
+            break
+        for pid in set(re.findall(r"pid=(\d+)", out)):
+            subprocess.run(["kill", pid], check=False)
+        time.sleep(0.5)
+    yield
+    NO_SERVE.unlink(missing_ok=True)
+    # absolute path so the profile.d bootstrap's pgrep recognises this loop
+    # and does not double-launch a second one
+    subprocess.run(f"setsid nohup {ROOT}/scripts/serve-loop.sh >/dev/null 2>&1 &",
+                   shell=True, cwd=ROOT, check=False)
+
 SHOTS = Path(__file__).resolve().parent / "screenshots"
 PORT = 8124                                   # run.py default; 8123 belongs to another service
 BASE = f"http://127.0.0.1:{PORT}"

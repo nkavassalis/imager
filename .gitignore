@@ -46,3 +46,7 @@ playwright-report/
 # local data (uploaded/created images — never commit, may hold real photos)
 data/
 tests/screenshots/
+
+# service runtime artifacts
+imager.log
+.no-serve

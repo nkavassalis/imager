@@ -30,7 +30,7 @@ anyone can open. No accounts, no editing UI, nothing leaves your network.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python run.py            # serves on 0.0.0.0:8124
+.venv/bin/python -m imager         # serves on 0.0.0.0:8124
 ```
 
 Open `http://<machine>:8124/` from a device on your network/VPN. First run shows
@@ -53,6 +53,14 @@ No secrets, no `.env` needed.
 2. Share → **Add to Home Screen**. It launches as a standalone dark app.
 3. In the installed app, **Share** sends the real JPEG to Messages/Mail/etc.;
    in a browser tab it copies the share link instead.
+
+## Deployment
+
+The box has no init: the service runs under `scripts/serve-loop.sh` (respawns
+the server in ~3s), kept alive by a cron watchdog + `/etc/profile.d/zz-ensure-imager.sh`
+at every login. The server always launches as `python -m imager` (never
+`python run.py` — see AGENTS.md). The app has no auth; the WireGuard perimeter
+owns access and, for HTTPS installs, serve it through your tunnel's HTTPS.
 
 ## Tests
 
