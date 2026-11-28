@@ -91,8 +91,8 @@ def test_duo_create(client):
         "file2": (io.BytesIO(landscape(1600, 1200)), "b.jpg")},
         content_type="multipart/form-data")
     assert r.status_code == 201
-    assert r.get_json()["image"]["width"] == 1080
-    assert r.get_json()["image"]["height"] == 1620
+    assert r.get_json()["image"]["width"] == 1600      # source res, not 1080
+    assert r.get_json()["image"]["height"] == 2400
 
 
 def test_duo_missing_second_file(client):
@@ -107,14 +107,14 @@ def test_quad_landscape(client):
     r = client.post("/api/quad", data=files, content_type="multipart/form-data")
     assert r.status_code == 201
     img = r.get_json()["image"]
-    assert img["width"] == 1080 and img["height"] < img["width"]
+    assert img["width"] == 3200 and img["height"] < img["width"]
 
 
 def test_quad_portrait(client):
     files = {f"file{i}": (io.BytesIO(portrait(1200, 1600)), f"{i}.jpg") for i in range(1, 5)}
     r = client.post("/api/quad", data=files, content_type="multipart/form-data")
     img = r.get_json()["image"]
-    assert img["width"] == 1080 and img["height"] > img["width"]
+    assert img["width"] == 2400 and img["height"] > img["width"]
 
 
 def test_quad_mixed_orientation_is_400(client):

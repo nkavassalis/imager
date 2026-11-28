@@ -70,7 +70,7 @@ Open `http://<host>:8124/`. First run: empty gallery, three tool tabs.
 .venv/bin/python -m ruff check .        # lint (also in the gate)
 ```
 
-Current state: 59 hermetic passing + 1 intentional skip (theme contract —
+Current state: 64 hermetic passing + 1 intentional skip (theme contract —
 dark-only app), 10 browser tests passing, ruff clean. Python 3.12 / Flask 3.x /
 Chromium (Playwright 1.63.0, chromium-1243 cache).
 
@@ -89,15 +89,19 @@ Chromium (Playwright 1.63.0, chromium-1243 cache).
   on the dev box at seed time (2026-11-28, verified with `ss -ltn`).
 - **IG tool = 1:1 1080×1080 letterbox** on black or white. Instagram rejects
   landscape feed posts; padding (not cropping) keeps the whole frame. 4:5 could
-  be a future option; it is not built.
-- **2× collage = common width, vertical stack** (1080 wide). No cropping: each
-  photo keeps its full frame; heights may differ if the two aspects differ.
+  be a future option; it is not built. **1080 is Instagram's number, not a
+  house default — the collages deliberately do NOT use it** (Nick, 2026-11-28).
+- **2× collage = common width, vertical stack, at SOURCE resolution.** The
+  shared width is the MINIMUM of the two source widths: the smaller photo is
+  never upscaled, the larger is downscaled only as much as alignment needs
+  (two 4032-wide phone shots -> a 4032×6048 fat portrait).
 - **4× collage = 2×2 grid, cover-crop to the median aspect** of the four, and
-  **all four must share an orientation** (squares are wildcards). Landscape in →
-  landscape out, portrait in → portrait out. The mixed-orientation rejection is
-  deliberate (Nick's spec) — the error message says exactly what to fix.
-  Cover-crop is the one place pixels get cut; it's the only way four differing
-  aspects tile cleanly.
+  **all four must share an orientation** (squares are wildcards). Tile width =
+  the MINIMUM source width (phone quads -> ~8064×6048). The one bound is
+  `MAX_OUTPUT_PIXELS` (100 MP canvas, `_shrink_to_budget`) — a pure
+  OOM-insurance guard for pathological inputs, not a quality cap; note
+  `size_of` lifts Pillow's 89 MP bomb threshold for OUR outputs while
+  `load_image` keeps the tight 60 MP guard for uploads.
 - **EXIF orientation is applied on upload** (`ImageOps.exif_transpose`) — iPhone
   photos ship sideways-with-a-tag; skipping this rotates collages invisibly.
   Test: `test_exif_orientation_is_applied`.
@@ -190,7 +194,8 @@ from the template before granting any tools.
   scheduler thread per house style) that (a) deletes rows older than N days if
   ever asked, and (b) reconciles `data/images/*.jpg` against the `images` table,
   deleting orphan files (the delete-crash window, Invariant 6). Until then disk
-  use grows ~0.3–1 MB per image. Nobody is paged; it is a home LAN box.
+  use grows ~1–8 MB per image (collages are now full source resolution).
+  Nobody is paged; it is a home LAN box.
 - Gallery has no pull-to-refresh; it refetches on tab entry and after creates.
 - 4× collage tile aspect is the median of four — extreme aspect mixes (e.g. one
   21:9 among 4:3s) crop the outliers more than you might like. Deliberate.
@@ -212,6 +217,10 @@ from the template before granting any tools.
 - **Offline behaviour is intentionally nonexistent** (no SW) — nothing to verify.
 - The 60 MP / 25 MB guards are tested only by small synthetic images; a real
   48 MP phone photo has not been pushed through (it will pass — same code path).
+- **HEIC is tested with a synthetic pillow-heif-written file**, not a camera
+  HEIC with real EXIF/rotation/depth attachments. The rotation path
+  (`exif_transpose`) is separately tested on JPEG. Nick's retry with the
+  original photo is the ground truth.
 
 ## Do-not-touch list
 

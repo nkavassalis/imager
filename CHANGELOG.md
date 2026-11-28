@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 — 2026-11-28
+
+- **Collages are no longer capped at 1080** (Nick: the cap belongs to the IG
+  tool only). 2× stacks at the minimum source width; 4× tiles at it too —
+  phone-resolution pairs/quads come out at 4032–8064 px wide. Nothing is
+  upscaled; a 100 MP canvas guard bounds the worst case.
+
 ## 0.1.2 — 2026-11-28
 
 - **HEIC/HEIF uploads work** (real-iPhone report: "unsupported format MPO").

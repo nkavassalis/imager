@@ -11,7 +11,8 @@ anyone can open. No accounts, no editing UI, nothing leaves your network.
   back padded to a 1080×1080 square so Instagram accepts a landscape shot as a
   feed post.
 - **2× collage** — pick two photos; they stack vertically at a common width
-  (1080 px) into one fat-portrait image.
+  (the smaller photo's width — nothing gets upscaled) into one fat-portrait
+  image at full source resolution.
 - **4× collage** — pick four photos, all landscape or all portrait (mixing is
   rejected with a clear message); they tile into a 2×2 grid — landscape in,
   landscape collage out; portrait in, portrait collage out.

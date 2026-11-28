@@ -207,7 +207,7 @@ def test_duo_flow_end_to_end(page, tmp_path):
     page.set_input_files("#duo-file2", str(b))
     page.click("#duo-go")
     page.wait_for_selector("#result", state="visible", timeout=WAIT_MS)
-    assert "1080×1620" in page.inner_text("#result-meta")
+    assert "1600×2400" in page.inner_text("#result-meta")
 
 
 def test_quad_mixed_orientation_shows_error(page, tmp_path):

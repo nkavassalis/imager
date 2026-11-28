@@ -13,6 +13,7 @@ Every output is a JPEG byte string, quality JPEG_QUALITY.
 from __future__ import annotations
 
 import io
+import math
 
 from PIL import Image, ImageOps
 
@@ -25,7 +26,8 @@ try:  # iPhone HEIC/HEIF. Without this, Pillow's MPO plugin claims the HEIF
 except ImportError:  # pragma: no cover - dependency ships in requirements.txt
     pass
 
-MAX_EDGE = 1080                 # canonical output width/height unit
+MAX_EDGE = 1080                 # IG tool only — Instagram's square post size
+MAX_OUTPUT_PIXELS = 100_000_000  # sanity guard for full-resolution collages
 JPEG_QUALITY = 90
 MAX_INPUT_PIXELS = 60_000_000   # decompression-bomb guard (PIL default is ~89M; ours is tighter)
 MAX_INPUT_BYTES = 25 * 1024 * 1024
@@ -81,9 +83,17 @@ def _encode(img: Image.Image) -> bytes:
 
 
 def size_of(jpeg: bytes) -> tuple[int, int]:
-    """(width, height) of one of our JPEG outputs — the web layer records these."""
-    with Image.open(io.BytesIO(jpeg)) as im:
-        return im.size
+    """(width, height) of one of our JPEG outputs — the web layer records these.
+    Our own 100 MP budget canvas exceeds Pillow's default 89 MP bomb warning
+    threshold, so the limit is lifted for OUR bytes only (never for uploads —
+    load_image keeps the tight guard)."""
+    old_limit = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = None
+    try:
+        with Image.open(io.BytesIO(jpeg)) as im:
+            return im.size
+    finally:
+        Image.MAX_IMAGE_PIXELS = old_limit
 
 
 def _fit(img: Image.Image, edge: int) -> Image.Image:
@@ -115,22 +125,31 @@ def resize_for_ig(data: bytes, pad: str = "black") -> bytes:
 
 
 def collage_two(datas: list[bytes]) -> bytes:
-    """Stack two photos vertically at a common width of MAX_EDGE."""
+    """Stack two photos vertically at a common width.
+
+    Source resolution is preserved (Nick, 2026-11-28: the 1080 cap belongs to
+    the IG tool, not the collages): the shared width is the MINIMUM of the
+    two source widths, so the smaller photo is never upscaled and the larger
+    is downscaled only as much as alignment requires."""
     if len(datas) != 2:
         raise ImageError("exactly two photos are required")
     imgs = [load_image(d, f"photo {i + 1}") for i, d in enumerate(datas)]
+    target_w = min(i.width for i in imgs)
+    target_w = _shrink_to_budget(target_w, lambda w: (w, _stacked_height(imgs, w)))
     tiles = []
     for img in imgs:
-        w, h = img.size
-        scale = MAX_EDGE / w
-        tiles.append(img.resize((MAX_EDGE, max(1, round(h * scale))), Image.LANCZOS))
-    total_h = sum(t.height for t in tiles)
-    canvas = Image.new("RGB", (MAX_EDGE, total_h))
+        scale = target_w / img.width
+        tiles.append(img.resize((target_w, max(1, round(img.height * scale))), Image.LANCZOS))
+    canvas = Image.new("RGB", (target_w, sum(t.height for t in tiles)))
     y = 0
     for t in tiles:
         canvas.paste(t, (0, y))
         y += t.height
     return _encode(canvas)
+
+
+def _stacked_height(imgs: list[Image.Image], w: int) -> int:
+    return sum(max(1, round(i.height * w / i.width)) for i in imgs)
 
 
 def _orientation(img: Image.Image) -> str:
@@ -139,9 +158,11 @@ def _orientation(img: Image.Image) -> str:
 
 
 def collage_four(datas: list[bytes]) -> bytes:
-    """2x2 collage of four photos. All four must share an orientation (squares
-    are compatible with both); landscape in -> landscape out, portrait in ->
-    portrait out. Each tile is cover-cropped to the median aspect of the set."""
+    """2x2 collage of four photos at source resolution: the tile width is the
+    MINIMUM source width (never upscale), tiles are cover-cropped to the
+    median aspect of the set. All four must share an orientation (squares
+    are wildcards); landscape in -> landscape out, portrait in -> portrait
+    out."""
     if len(datas) != 4:
         raise ImageError("exactly four photos are required")
     imgs = [load_image(d, f"photo {i + 1}") for i, d in enumerate(datas)]
@@ -151,10 +172,26 @@ def collage_four(datas: list[bytes]) -> bytes:
                          "(four landscape or four portrait, not mixed)")
     aspects = sorted(i.width / i.height for i in imgs)
     tile_aspect = (aspects[1] + aspects[2]) / 2.0   # median of four
-    tile_w = MAX_EDGE // 2
+
+    def canvas_for(tile_w: int) -> tuple[int, int]:
+        return tile_w * 2, max(2, round(tile_w / tile_aspect)) * 2
+
+    tile_w = min(i.width for i in imgs)
+    tile_w = _shrink_to_budget(tile_w, lambda w: canvas_for(w))
     tile_h = max(1, round(tile_w / tile_aspect))
-    canvas = Image.new("RGB", (tile_w * 2, tile_h * 2))
+    canvas = Image.new("RGB", canvas_for(tile_w))
     for idx, img in enumerate(imgs):
         canvas.paste(_cover(img, tile_w, tile_h),
                      ((idx % 2) * tile_w, (idx // 2) * tile_h))
     return _encode(canvas)
+
+
+def _shrink_to_budget(base_w: int, dims) -> int:
+    """Full-resolution collages are unbounded by design; this is the one
+    sanity guard — shrink the working width until the canvas fits the pixel
+    budget (pathological inputs only; phone photos never get close)."""
+    w = max(1, base_w)
+    total = dims(w)[0] * dims(w)[1]
+    if total > MAX_OUTPUT_PIXELS:
+        w = max(1, int(w * math.sqrt(MAX_OUTPUT_PIXELS / total)))
+    return w

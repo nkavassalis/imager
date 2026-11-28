@@ -9,8 +9,14 @@ from imager import imageops
 
 
 def size_of(jpeg: bytes):
-    with Image.open(io.BytesIO(jpeg)) as im:
-        return im.size
+    import PIL.Image
+    old = PIL.Image.MAX_IMAGE_PIXELS
+    PIL.Image.MAX_IMAGE_PIXELS = None      # our own budget canvas can exceed the default
+    try:
+        with Image.open(io.BytesIO(jpeg)) as im:
+            return im.size
+    finally:
+        PIL.Image.MAX_IMAGE_PIXELS = old
 
 
 def near(px, want, tol=4):
@@ -84,13 +90,20 @@ def test_heic_uploads_decode():
 # --- collage_two ---------------------------------------------------------------
 
 def test_duo_stack_dimensions():
+    """Collages keep SOURCE resolution (Nick 2026-11-28): common width is the
+    minimum input width, no 1080 cap."""
     out = imageops.collage_two([landscape(1600, 1200), landscape(1600, 1200)])
-    assert size_of(out) == (1080, 1620)                 # fat portrait
+    assert size_of(out) == (1600, 2400)                 # fat portrait, full res
 
 
-def test_duo_mixed_widths_share_width():
+def test_duo_phone_resolution():
+    out = imageops.collage_two([landscape(4032, 3024), landscape(4032, 3024)])
+    assert size_of(out) == (4032, 6048)
+
+
+def test_duo_mixed_widths_share_min_width_never_upscale():
     out = imageops.collage_two([landscape(4000, 3000), landscape(800, 600)])
-    assert size_of(out) == (1080, 1620)
+    assert size_of(out) == (800, 1200)                  # downscaled to the SMALLER
 
 
 def test_duo_requires_exactly_two():
@@ -105,13 +118,24 @@ def test_duo_requires_exactly_two():
 def test_quad_landscape_in_landscape_out():
     out = imageops.collage_four([landscape(1600, 1200)] * 4)
     w, h = size_of(out)
-    assert w == 1080 and h < w                          # landscape collage
+    assert (w, h) == (3200, 2400)                       # full-res landscape collage
 
 
 def test_quad_portrait_in_portrait_out():
     out = imageops.collage_four([portrait(1200, 1600)] * 4)
     w, h = size_of(out)
-    assert w == 1080 and h > w                          # portrait collage
+    assert (w, h) == (2400, 3200)                       # full-res portrait collage
+
+
+def test_quad_phone_resolution():
+    out = imageops.collage_four([landscape(4032, 3024)] * 4)
+    assert size_of(out) == (8064, 6048)
+
+
+def test_quad_mixed_resolutions_use_min_tile_width():
+    datas = [landscape(4032, 3024)] * 3 + [landscape(2016, 1512)]
+    out = imageops.collage_four(datas)
+    assert size_of(out)[0] == 4032                      # tile width = min*2
 
 
 def test_quad_rejects_mixed_orientation():
@@ -123,7 +147,14 @@ def test_quad_rejects_mixed_orientation():
 def test_quad_squares_are_compatible_with_both():
     datas = [landscape(), square(), landscape(), square()]
     w, h = size_of(imageops.collage_four(datas))
-    assert w == 1080 and h < w                          # non-squares decide
+    assert w > h                                        # non-squares decide
+
+
+def test_quad_output_pixel_budget():
+    """Pathological huge inputs are shrunk to the 100 MP canvas budget."""
+    datas = [make_jpeg(7000, 5000, (90, 90, 90))] * 4   # 35 MP each, under the decode cap
+    w, h = size_of(imageops.collage_four(datas))
+    assert w * h <= imageops.MAX_OUTPUT_PIXELS * 1.01   # rounding slack
 
 
 def test_quad_requires_four():
