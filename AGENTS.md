@@ -98,6 +98,13 @@ hermetic tier takes ~1 min — most of it is the motion tests encoding real clip
   **no auth at all**: anyone who can route to the port can use it and read every
   share link. Widening reachability beyond that (e.g. a public interface) needs
   Nick again. Tests still bind `127.0.0.1` explicitly.
+- **Phones reach it over HTTPS via a Caddy reverse proxy** (on another box;
+  Nick, 2026-11-28): `navigator.share` and the clipboard need a secure
+  context, so Share is dead over plain http. The backend stays plain HTTP on
+  :8124. `create_app` wraps `ProxyFix(x_proto=1, x_host=1)` so absolute links
+  (`share_url`, `og:*`) are `https://<proxy host>`; test:
+  `test_motion_share_url_is_https_behind_the_proxy`. The real proxy hostname
+  is **not** in the repo — docs use `imager.example.net:8443`.
 - **Port 8124, not the seeded 8123** — 8123 was occupied by another live service
   on the dev box at seed time (2026-11-28, verified with `ss -ltn`).
 - **IG tool = 1:1 1080×1080 letterbox** on black or white. Instagram rejects
@@ -172,7 +179,7 @@ hermetic tier takes ~1 min — most of it is the motion tests encoding real clip
   opaque hex CN (no name, email or phone; its one private extension is NULL).
   Re-inspect before committing a re-signed file — `people-who-know-me` mode
   embeds contact identity and must never be committed. The leaf cert expires
-  2027-12-16 (re-signed 2026-11-28 with the share-sheet input fix); fresh
+  2027-12-21 (re-signed 2026-11-28: share-sheet input fix + https prompt); fresh
   installs may be refused after that — re-sign before then.
 - **Fully locked, not smoothed.** Motion Stills' look is a *static* virtual
   camera. When the lock needs too much crop (< `GOOD_CROP` edge fraction),
@@ -356,6 +363,9 @@ from the template before granting any tools.
 - The MP4 is verified to decode in headless Chromium (`readyState >= 2`);
   playback in iOS Safari, Messages and Photos is unverified on device.
 
+- **ProxyFix is tested with synthetic headers**, not through the real Caddy
+  (which runs elsewhere). If links come out `http://`, check that the proxy
+  sends `X-Forwarded-Proto`; Caddy's `reverse_proxy` does by default.
 - **Never exercised on a real iPhone behind WireGuard** — Add-to-Home-Screen,
   the native share sheet with a real PNG (`navigator.share({files})` cannot run
   in headless Chromium), the standalone splash colour, and the dvh/bottom-bar

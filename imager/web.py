@@ -10,6 +10,7 @@ import threading
 import uuid
 
 from flask import Flask, Response, jsonify, render_template, request, send_file
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db as dbmod
 from . import imageops, motion
@@ -42,6 +43,12 @@ def create_app(db_path: str, data_dir: str) -> Flask:
     # 80 MB clip) + multipart slack. Per-file caps are enforced in _uploaded.
     app.config["MAX_CONTENT_LENGTH"] = max(4 * MAX_UPLOAD_BYTES,
                                            MAX_MOTION_UPLOAD_BYTES) + 1024 * 1024
+    # Served for real behind a TLS reverse proxy (Caddy): the native share
+    # sheet and clipboard only exist in a secure context. Trust ONE hop's
+    # X-Forwarded-Proto/-Host so absolute links (share_url, og:*) come out
+    # https://<public host>, not http://<backend>. A LAN client that spoofs
+    # these only changes the links in its own response.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
     os.makedirs(data_dir, exist_ok=True)
     app.config["APP_VERSION"] = _bundle_version(app.static_folder)
 

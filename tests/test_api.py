@@ -479,3 +479,11 @@ def test_shortcut_link_hidden_without_the_file(client, monkeypatch):
     from imager import web
     monkeypatch.setattr(web, "SHORTCUT_FILE", "shortcut/missing.shortcut")
     assert 'id="shortcut-link"' not in client.get("/").get_data(as_text=True)
+
+
+def test_motion_share_url_is_https_behind_the_proxy(client, clip):
+    r = client.post("/api/motion?output=gif&loop=0", data=clip, content_type="video/mp4",
+                    headers={"X-Forwarded-Proto": "https",
+                             "X-Forwarded-Host": "imager.example.net:8443"})
+    assert r.status_code == 201
+    assert r.get_json()["share_url"].startswith("https://imager.example.net:8443/i/")

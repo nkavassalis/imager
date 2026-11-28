@@ -109,6 +109,23 @@ python3 -m venv .venv
 Open `http://<machine>:8124/` from a device on your network/VPN. First run shows
 the Square tool with an empty gallery.
 
+### Serve it over HTTPS (needed for Share)
+
+iOS only exposes the share sheet and clipboard to a page in a **secure
+context**, so over plain `http://` the Share and Copy buttons don't work.
+Put a TLS reverse proxy in front; we use [Caddy](https://caddyserver.com/):
+
+```caddyfile
+imager.example.net:8443 {
+    reverse_proxy <machine>:8124
+}
+```
+
+Use the HTTPS URL everywhere on the phone: Add to Home Screen, and the
+address the Shortcut asks for at install. The app trusts one proxy hop's
+`X-Forwarded-Proto`/`X-Forwarded-Host` (Werkzeug `ProxyFix`), so share
+links and preview cards come out as `https://<your host>`.
+
 ## Configuration
 
 | Setting | Default | Meaning |
@@ -122,7 +139,8 @@ No secrets, no `.env` needed.
 
 ## Installing on your iPhone
 
-1. With your VPN connected, open the app's URL in Safari.
+1. With your VPN connected, open the app's **HTTPS** URL (the proxy's, see
+   above) in Safari. Over plain http the app loads but Share can't.
 2. Share → **Add to Home Screen**. It launches as a standalone dark app.
 3. In the installed app, **Share** sends the real file (JPEG, GIF or MP4) to
    Messages/Mail/Photos; in a browser tab it copies the share link instead.
@@ -149,7 +167,8 @@ The box has no init: the service runs under `scripts/serve-loop.sh` (respawns
 the server in ~3s), kept alive by a cron watchdog + `/etc/profile.d/zz-ensure-imager.sh`
 at every login. The server always launches as `python -m imager` (never
 `python run.py` — see AGENTS.md). The app has no auth; the WireGuard perimeter
-owns access and, for HTTPS installs, serve it through your tunnel's HTTPS.
+owns access. Phones use it through the HTTPS reverse proxy (Caddy) — the
+backend port stays plain HTTP on the LAN.
 
 ## Tests
 

@@ -7,6 +7,9 @@
 - Fix: the Shortcut didn't appear in the Photos share sheet — it accepted
   only WFPhotoMediaContentItem; it now takes Images + Media
   (WFImageContentItem, WFAVAssetContentItem). Re-signed.
+- Behind a TLS proxy (Caddy) absolute links are now `https://`: the app
+  trusts one hop of `X-Forwarded-Proto`/`-Host`. Docs: Share needs HTTPS.
+  The Shortcut's address prompt defaults to `https://`.
 
 ## 0.2.0 — 2026-11-28
 

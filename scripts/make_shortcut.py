@@ -32,7 +32,8 @@ from pathlib import Path
 
 NAME = "Imager Motion Still"
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "build" / f"{NAME}.unsigned.shortcut"
-ADDRESS_PROMPT = "Imager address, e.g. http://your-box:8124 (no trailing slash)"
+# HTTPS: the address the phone uses — the TLS proxy's, not the backend :8124
+ADDRESS_PROMPT = "Imager address, e.g. https://imager.example.net:8443 (no trailing slash)"
 OBJ = "￼"       # placeholder char Shortcuts uses for an inline variable
 
 
@@ -78,7 +79,7 @@ def build() -> dict:
     b = Builder()
 
     address_index = b.index
-    address = b.add("gettext", WFTextActionText="http://", _name="Text")
+    address = b.add("gettext", WFTextActionText="https://", _name="Text")
 
     options = b.add("list", WFItems=["video", "gif"], _name="List")
     output = b.add("choosefromlist", WFInput=attach(options),
@@ -129,7 +130,7 @@ def build() -> dict:
         "WFWorkflowImportQuestions": [{
             "ActionIndex": address_index, "Category": "Parameter",
             "ParameterKey": "WFTextActionText", "Text": ADDRESS_PROMPT,
-            "DefaultValue": "http://",
+            "DefaultValue": "https://",
         }],
         "WFWorkflowActions": b.actions,
     }
