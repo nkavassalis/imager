@@ -1,1 +1,2 @@
 Flask>=3.0
+pillow>=10        # runtime: all compositing (imageops.py) and the icon generator

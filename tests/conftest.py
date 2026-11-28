@@ -1,4 +1,4 @@
-"""Hermetic-tier fixtures: throwaway DB per test, live data never under test."""
+"""Hermetic-tier fixtures: throwaway DB + data dir per test, live data never under test."""
 import pytest
 
 from imager.db import connect, init_db
@@ -15,7 +15,9 @@ def conn(tmp_path):
 
 @pytest.fixture()
 def app(tmp_path):
-    return create_app(str(tmp_path / "app.sqlite"))
+    # BOTH stateful paths (db + image files) are under tmp_path — the repo's
+    # real ./data must never be written by the suite.
+    return create_app(str(tmp_path / "app.sqlite"), str(tmp_path / "images"))
 
 
 @pytest.fixture()

@@ -5,14 +5,19 @@ import os
 import sqlite3
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS items (
+CREATE TABLE IF NOT EXISTS images (
   id         INTEGER PRIMARY KEY,
-  text       TEXT NOT NULL,
-  done       INTEGER NOT NULL DEFAULT 0,
+  kind       TEXT NOT NULL,                -- 'ig' | 'duo' | 'quad'
+  filename   TEXT NOT NULL UNIQUE,         -- server-generated uuid.jpg inside the data dir
+  width      INTEGER NOT NULL,
+  height     INTEGER NOT NULL,
+  opts       TEXT NOT NULL DEFAULT '{}',   -- JSON of the options used (pad colour, etc.)
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
-CREATE INDEX IF NOT EXISTS idx_items_sort ON items (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_images_sort ON images (created_at DESC, id DESC);
 """
+
+KINDS = ("ig", "duo", "quad")
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -34,40 +39,59 @@ def path_of(conn: sqlite3.Connection) -> str:
     return rows[0][2] if rows else ":memory:"
 
 
-def list_items(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(
-        "SELECT id, text, done, created_at FROM items ORDER BY created_at DESC, id DESC"
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def add_item(conn: sqlite3.Connection, text: str) -> dict:
-    cur = conn.execute("INSERT INTO items (text) VALUES (?)", (text,))
+def add_image(conn: sqlite3.Connection, kind: str, filename: str,
+              width: int, height: int, opts: str) -> dict:
+    """opts is a JSON string already serialized by the caller."""
+    cur = conn.execute(
+        "INSERT INTO images (kind, filename, width, height, opts) VALUES (?,?,?,?,?)",
+        (kind, filename, width, height, opts),
+    )
     conn.commit()
+    return get_image(conn, cur.lastrowid)
+
+
+def get_image(conn: sqlite3.Connection, image_id: int) -> dict | None:
     row = conn.execute(
-        "SELECT id, text, done, created_at FROM items WHERE id=?", (cur.lastrowid,)
-    ).fetchone()
-    return dict(row)
-
-
-def set_item(conn: sqlite3.Connection, item_id: int, fields: dict) -> dict | None:
-    """fields is already whitelisted by the web layer (text, done)."""
-    if not fields:
-        return get_item(conn, item_id)
-    cols = ", ".join(f"{k} = ?" for k in fields)
-    conn.execute(f"UPDATE items SET {cols} WHERE id = ?", (*fields.values(), item_id))
-    conn.commit()
-    return get_item(conn, item_id)
-
-
-def get_item(conn: sqlite3.Connection, item_id: int) -> dict | None:
-    row = conn.execute(
-        "SELECT id, text, done, created_at FROM items WHERE id=?", (item_id,)
+        "SELECT id, kind, filename, width, height, opts, created_at "
+        "FROM images WHERE id=?",
+        (image_id,),
     ).fetchone()
     return dict(row) if row else None
 
 
-def delete_item(conn: sqlite3.Connection, item_id: int) -> bool:
-    cur = conn.execute("DELETE FROM items WHERE id=?", (item_id,))
+def list_images(conn: sqlite3.Connection, before_id: int | None = None,
+                limit: int = 100) -> list[dict]:
+    """Keyset paging on (created_at, id) — never OFFSET. `before_id` is the last
+    id of the previous page; pass None for the newest page."""
+    limit = max(1, min(int(limit), 500))
+    if before_id is not None:
+        anchor = conn.execute(
+            "SELECT created_at, id FROM images WHERE id=?", (before_id,)
+        ).fetchone()
+        if anchor is None:
+            return []
+        rows = conn.execute(
+            "SELECT id, kind, filename, width, height, opts, created_at FROM images "
+            "WHERE (created_at, id) < (?, ?) "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (anchor["created_at"], anchor["id"], limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, kind, filename, width, height, opts, created_at FROM images "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_image(conn: sqlite3.Connection, image_id: int) -> str | None:
+    """Delete the row and return the filename whose file the caller must now
+    remove (files have owners: the route deletes the file; a crash in between
+    leaves an orphan for the future maintenance sweep — see AGENTS.md TODO)."""
+    row = conn.execute("SELECT filename FROM images WHERE id=?", (image_id,)).fetchone()
+    if row is None:
+        return None
+    conn.execute("DELETE FROM images WHERE id=?", (image_id,))
     conn.commit()
-    return cur.rowcount > 0
+    return row["filename"]

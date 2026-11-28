@@ -1,47 +1,206 @@
-"""API contract + input hygiene. /api/* answers JSON, never an HTML 500."""
+"""API contract + input-hygiene fuzz. Every /api/ failure must be JSON."""
+import io
 
+from helpers import landscape, portrait, square
+
+
+def one(name, blob, filename="photo.jpg"):
+    return {"file": (io.BytesIO(blob), filename)}
+
+
+def get_image(client, image_id):
+    return client.get(f"/image/{image_id}/file")
+
+
+# --- health / basics -----------------------------------------------------------
 
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200 and r.get_json()["ok"] is True
 
 
-def test_add_list_toggle_delete(client):
-    r = client.post("/api/items", json={"text": "  hello   world  "})
+def test_unknown_api_route_is_json_404(client):
+    r = client.get("/api/nope")
+    assert r.status_code == 404
+    assert r.get_json()["error"]
+
+
+def test_bad_id_is_json_404(client):
+    r = client.get("/api/images/abc")
+    assert r.status_code == 404 and "application/json" in r.content_type
+
+
+# --- resize for IG ---------------------------------------------------------
+
+def test_ig_create_and_serve(client, app):
+    r = client.post("/api/ig", data={
+        "file": (io.BytesIO(landscape(1600, 1200)), "photo.jpg"), "pad": "black"})
     assert r.status_code == 201
-    item = r.get_json()["item"]
-    assert item["text"] == "hello world"          # whitespace-collapsed at the edge
-
-    assert client.put(f"/api/items/{item['id']}", json={"done": True}).get_json()["item"]["done"] == 1
-    rows = client.get("/api/items").get_json()["items"]
-    assert rows[0]["done"] == 1
-
-    assert client.delete(f"/api/items/{item['id']}").status_code == 200
-    assert client.get("/api/items").get_json()["items"] == []
-
-
-def test_input_hygiene(client):
-    assert client.post("/api/items", data="not json").status_code == 400
-    assert client.post("/api/items", json=[1, 2]).status_code == 400
-    assert client.post("/api/items", json={}).status_code == 400
-    assert client.post("/api/items", json={"text": "   "}).status_code == 400
-    assert client.post("/api/items", json={"text": 42}).status_code == 400
-    it = client.post("/api/items", json={"text": "x"}).get_json()["item"]
-    assert client.put(f"/api/items/{it['id']}", json={"done": "yes"}).status_code == 400
-    assert client.put(f"/api/items/{it['id']}", json={"text": ""}).status_code == 400
-    assert client.put("/api/items/999999", json={"done": True}).status_code == 404
-    assert client.delete("/api/items/999999").status_code == 404
+    img = r.get_json()["image"]
+    assert img["kind"] == "ig" and img["width"] == img["height"] == 1080
+    assert img["opts"] == {"pad": "black"}
+    f = get_image(client, img["id"])
+    assert f.status_code == 200 and f.mimetype == "image/jpeg"
+    assert "immutable" in f.headers.get("Cache-Control", "").lower()
+    # the file on disk is inside the jail
+    from imager import db as dbmod
+    c = dbmod.connect(app.config["DB_PATH"])
+    row = dbmod.get_image(c, img["id"])
+    c.close()
+    assert "/" not in row["filename"] and row["filename"].endswith(".jpg")
 
 
-def test_errors_under_api_are_json(client):
-    for r in (client.post("/api/items", data="x"),
-              client.get("/api/items/999999"),
-              client.delete("/api/items/nope")):
-        assert r.status_code >= 400
-        assert r.content_type.startswith("application/json"), r.content_type
+def test_ig_requires_file(client):
+    r = client.post("/api/ig", data={"pad": "black"},
+                    content_type="multipart/form-data")
+    assert r.status_code == 400 and "file" in r.get_json()["error"]
 
 
-def test_long_text_is_capped_not_crashing(client):
-    r = client.post("/api/items", json={"text": "a" * 5000})
+def test_ig_rejects_non_image(client):
+    r = client.post("/api/ig", data=one("file", b"#!/bin/sh\necho pwned"),
+                    content_type="multipart/form-data")
+    assert r.status_code == 400 and "image" in r.get_json()["error"]
+
+
+def test_ig_rejects_bad_pad(client):
+    r = client.post("/api/ig", data={
+        "file": (io.BytesIO(landscape()), "p.jpg"), "pad": "<script>"},
+        content_type="multipart/form-data")
+    assert r.status_code == 400 and "pad" in r.get_json()["error"]
+
+
+def test_ig_pad_defaults_to_black(client):
+    r = client.post("/api/ig", data=one("file", landscape()),
+                    content_type="multipart/form-data")
+    assert r.status_code == 201 and r.get_json()["image"]["opts"]["pad"] == "black"
+
+
+def test_ig_filename_is_ignored(client):
+    """Upload filename is display-only metadata; a hostile one must not matter."""
+    r = client.post("/api/ig", data=one("file", landscape(), "../../etc/passwd"),
+                    content_type="multipart/form-data")
     assert r.status_code == 201
-    assert len(r.get_json()["item"]["text"]) <= 500
+
+
+# --- duo / quad --------------------------------------------------------------
+
+def test_duo_create(client):
+    r = client.post("/api/duo", data={
+        "file1": (io.BytesIO(landscape(1600, 1200)), "a.jpg"),
+        "file2": (io.BytesIO(landscape(1600, 1200)), "b.jpg")},
+        content_type="multipart/form-data")
+    assert r.status_code == 201
+    assert r.get_json()["image"]["width"] == 1080
+    assert r.get_json()["image"]["height"] == 1620
+
+
+def test_duo_missing_second_file(client):
+    r = client.post("/api/duo", data={
+        "file1": (io.BytesIO(landscape()), "a.jpg")},
+        content_type="multipart/form-data")
+    assert r.status_code == 400 and "file2" in r.get_json()["error"]
+
+
+def test_quad_landscape(client):
+    files = {f"file{i}": (io.BytesIO(landscape(1600, 1200)), f"{i}.jpg") for i in range(1, 5)}
+    r = client.post("/api/quad", data=files, content_type="multipart/form-data")
+    assert r.status_code == 201
+    img = r.get_json()["image"]
+    assert img["width"] == 1080 and img["height"] < img["width"]
+
+
+def test_quad_portrait(client):
+    files = {f"file{i}": (io.BytesIO(portrait(1200, 1600)), f"{i}.jpg") for i in range(1, 5)}
+    r = client.post("/api/quad", data=files, content_type="multipart/form-data")
+    img = r.get_json()["image"]
+    assert img["width"] == 1080 and img["height"] > img["width"]
+
+
+def test_quad_mixed_orientation_is_400(client):
+    files = {
+        "file1": (io.BytesIO(landscape()), "1.jpg"),
+        "file2": (io.BytesIO(landscape()), "2.jpg"),
+        "file3": (io.BytesIO(portrait()), "3.jpg"),
+        "file4": (io.BytesIO(landscape()), "4.jpg"),
+    }
+    r = client.post("/api/quad", data=files, content_type="multipart/form-data")
+    assert r.status_code == 400 and "orientation" in r.get_json()["error"]
+
+
+def test_quad_squares_allowed(client):
+    files = {
+        "file1": (io.BytesIO(landscape()), "1.jpg"),
+        "file2": (io.BytesIO(square()), "2.jpg"),
+        "file3": (io.BytesIO(landscape()), "3.jpg"),
+        "file4": (io.BytesIO(landscape()), "4.jpg"),
+    }
+    r = client.post("/api/quad", data=files, content_type="multipart/form-data")
+    assert r.status_code == 201
+
+
+def test_quad_missing_file(client):
+    files = {f"file{i}": (io.BytesIO(landscape()), f"{i}.jpg") for i in range(1, 4)}
+    r = client.post("/api/quad", data=files, content_type="multipart/form-data")
+    assert r.status_code == 400 and "file4" in r.get_json()["error"]
+
+
+def test_garbage_among_four_is_400(client):
+    files = {f"file{i}": (io.BytesIO(landscape()), f"{i}.jpg") for i in range(1, 4)}
+    files["file4"] = (io.BytesIO(b"garbage" * 100), "4.jpg")
+    r = client.post("/api/quad", data=files, content_type="multipart/form-data")
+    assert r.status_code == 400 and "photo 4" in r.get_json()["error"]
+
+
+# --- gallery, delete, share page ------------------------------------------------
+
+def make_one(client):
+    r = client.post("/api/ig", data=one("file", landscape()),
+                    content_type="multipart/form-data")
+    return r.get_json()["image"]
+
+
+def test_list_and_keyset(client):
+    ids = [make_one(client)["id"] for _ in range(3)]
+    page = client.get("/api/images?limit=2").get_json()["images"]
+    assert [i["id"] for i in page] == list(reversed(ids))[:2]
+    page2 = client.get(f"/api/images?limit=2&before={page[-1]['id']}").get_json()["images"]
+    assert [i["id"] for i in page2] == [ids[0]]
+
+
+def test_list_param_validation(client):
+    assert client.get("/api/images?limit=abc").status_code == 400
+    assert client.get("/api/images?before=xyz").status_code == 400
+    assert client.get("/api/images?limit=-5").status_code == 200   # clamped, not an error
+
+
+def test_delete_removes_row_and_file(client, app):
+    img = make_one(client)
+    import os
+
+    from imager import db as dbmod
+    c = dbmod.connect(app.config["DB_PATH"])
+    filename = dbmod.get_image(c, img["id"])["filename"]
+    c.close()
+    disk = os.path.join(app.config["DATA_DIR"], filename)
+    assert os.path.isfile(disk)
+    assert client.delete(f"/api/images/{img['id']}").status_code == 200
+    assert not os.path.isfile(disk)
+    assert client.get(f"/api/images/{img['id']}").status_code == 404
+    assert client.delete(f"/api/images/{img['id']}").status_code == 404
+
+
+def test_share_page_renders_and_404s(client):
+    img = make_one(client)
+    r = client.get(f"/i/{img['id']}")
+    assert r.status_code == 200 and b"share-img" in r.data
+    assert client.get("/i/99999").status_code == 404
+    assert b"Not found" in client.get("/i/99999").data
+
+
+def test_file_route_404_for_missing_id(client):
+    assert get_image(client, 99999).status_code == 404
+
+
+def test_index_page_serves(client):
+    r = client.get("/")
+    assert r.status_code == 200 and b"id=\"bottombar\"" in r.data

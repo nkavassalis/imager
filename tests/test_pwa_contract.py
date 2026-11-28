@@ -14,11 +14,10 @@ PKG = next(p for p in ROOT.iterdir() if (p / "web.py").exists())
 STATIC = PKG / "static"
 
 
-
 def Image():
-    """Pillow is a dev dependency; import lazily so the module still collects
-    without it (the assertions then skip rather than error)."""
-    pytest.importorskip("PIL", reason="pillow is in requirements-dev.txt")
+    """Pillow is a runtime dependency (imageops); imported lazily so the module
+    still collects without it (the assertions then skip rather than error)."""
+    pytest.importorskip("PIL", reason="pillow is in requirements.txt")
     from PIL import Image as _Image
     return _Image
 
@@ -69,28 +68,44 @@ def test_favicon_set_present(html):
     assert 'rel="apple-touch-icon"' in html
 
 
-def test_ios_head_tags_present(html):
-    for tag in ('name="viewport"', "viewport-fit=cover",
-                'name="apple-mobile-web-app-capable" content="yes"',
-                'name="apple-mobile-web-app-status-bar-style"',
-                'name="theme-color"',
-                'rel="manifest"'):
-        assert tag in html, f"missing home-screen head tag: {tag}"
+def test_head_is_deliberately_plain(html):
+    """iOS 27 scar (pwa-home-screen skill #4): viewport-fit=cover and the legacy
+    apple-mobile-web-app-* tags letterboxed a standalone webview 62pt above the
+    physical bottom on real hardware. The house head is the PLAIN one. These
+    absences are load-bearing — do not re-add the tags, do not delete these lines."""
+    assert 'name="viewport"' in html
+    assert "width=device-width, initial-scale=1" in html
+    assert 'name="theme-color"' in html
+    assert 'rel="manifest"' in html
+    body = re.sub(r"<!--.*?-->", "", html, flags=re.S)   # comments may name the bans
+    for banned in ("viewport-fit=cover", "apple-mobile-web-app-capable",
+                   "apple-mobile-web-app-status-bar-style", "maximum-scale",
+                   "user-scalable"):
+        assert banned not in body, f"forbidden head token reappeared: {banned}"
+
+
+def test_assets_are_content_hashed(html):
+    """iOS standalone caches CSS/JS per URL forever; ?v= must be the bundle hash
+    (computed in web.py), never a hand-bumped constant."""
+    assert re.search(r"style\.css\?v=\{\{ *app_version *\}\}", html)
+    assert re.search(r"app\.js\?v=\{\{ *app_version *\}\}", html)
+    assert re.search(r"manifest\.webmanifest\?v=\{\{ *app_version *\}\}", html)
+    web = (PKG / "web.py").read_text(encoding="utf-8")
+    assert "sha256" in web, "app_version must be a content hash of the bundle"
 
 
 def test_theme_is_applied_server_side(html):
-    """House rule: if the app has a theme at all, it is rendered SERVER-side into
-    <html data-theme=...> from the stored setting — client-side application means a
-    white flash on every cold start in dark mode. (The starter ships without a theme
-    setting; when you add one, this test starts enforcing it — that is intentional.)"""
+    """Imager ships dark-only (a photo tool needs a dark canvas): no theme
+    setting, so no data-theme dance. If someone adds a theme setting, this test
+    starts enforcing server-side rendering — that is intentional."""
     has_theme = "theme" in (PKG / "web.py").read_text(encoding="utf-8") + \
                 (PKG / "static" / "app.js").read_text(encoding="utf-8")
     if not has_theme:
-        pytest.skip("app has no theme setting yet — add data-theme when it does")
+        pytest.skip("app has no theme setting — dark-only by design")
     assert re.search(r'<html[^>]*data-theme=', html), "data-theme must be rendered server-side"
 
 
-def test_ios_standalone_css_scars(css=None):
+def test_ios_standalone_css_scars():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert re.search(r"height:\s*100vh;\s*height:\s*100dvh", css), \
         "100vh fallback must precede 100dvh"
@@ -100,3 +115,13 @@ def test_ios_standalone_css_scars(css=None):
     assert re.search(r"#bottombar\s*\{[^}]*position:\s*fixed", css), \
         "bottom bar is fixed to the viewport bottom (dvh undershoot scar)"
     assert "env(safe-area-inset-bottom)" in css and "env(safe-area-inset-top)" in css
+
+
+def test_form_controls_are_16px():
+    """iOS auto-zooms the page when a focused control computes below 16px and the
+    zoom shatters the rigid shell. File inputs are this app's only text-adjacent
+    controls; keep the rule if you add more."""
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"input\[type=\"file\"\][^{]*\{[^}]*font-size:\s*16px", css) or \
+        re.search(r"input[^{]*\{[^}]*font-size:\s*16px", css), \
+        "file inputs must compute to 16px (focus-zoom scar)"

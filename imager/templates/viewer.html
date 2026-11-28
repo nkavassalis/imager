@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if image %}Imager · {{ image.kind }}{% else %}Imager{% endif %}</title>
+<meta name="theme-color" content="#141312">
+<link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
+</head>
+<body class="share-page">
+{% if image %}
+  <main class="share-main">
+    <img class="share-img" src="{{ image.file_url }}" alt="shared image">
+    <p class="muted">{{ image.width }}&times;{{ image.height }} · {{ image.created_at }}</p>
+    <p><a class="primary-link" href="{{ image.file_url }}" download>Download</a></p>
+  </main>
+{% else %}
+  <main class="share-main">
+    <h1>Not found</h1>
+    <p class="muted">This image no longer exists.</p>
+  </main>
+{% endif %}
+</body>
+</html>

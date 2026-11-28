@@ -42,3 +42,7 @@ playwright-report/
 .DS_Store
 .idea/
 .vscode/
+
+# local data (uploaded/created images — never commit, may hold real photos)
+data/
+tests/screenshots/

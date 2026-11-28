@@ -2,37 +2,116 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<!-- Deliberately PLAIN head (pwa-home-screen skill, iOS 27 scar): NO
+     viewport-fit=cover and NO apple-mobile-web-app-* tags. On iOS 27 they
+     letterboxed the standalone webview 62pt above the physical bottom.
+     test_pwa_contract.py asserts their absence — do not re-add them. -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Imager</title>
-<!-- Home-screen delivery is the point (see the pwa-home-screen skill):
-     data-theme is rendered SERVER-side so dark mode never flashes white on load. -->
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<link rel="manifest" href="/static/manifest.webmanifest">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/static/manifest.webmanifest?v={{ app_version }}">
 <meta name="theme-color" content="#141312">
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
 </head>
 <body>
-<header id="topbar"><h1>Imager</h1></header>
+<header id="topbar"><h1>Imager</h1><span id="topbar-note" class="muted"></span></header>
+
 <main id="view">
-  <ul id="items"></ul>
-  <p id="empty" hidden>Nothing yet — add the first one.</p>
+
+  <section id="panel-ig" class="panel">
+    <h2>Resize for IG</h2>
+    <p class="hint">Pads a photo with a solid colour to a 1080&times;1080 square so
+      Instagram accepts it as a feed post.</p>
+    <label class="filebox">
+      <input id="ig-file" type="file" accept="image/*">
+    </label>
+    <fieldset class="padopts">
+      <legend>Pad colour</legend>
+      <label><input type="radio" name="pad" value="black" checked> Black</label>
+      <label><input type="radio" name="pad" value="white"> White</label>
+    </fieldset>
+    <button class="primary" data-act="make-ig" id="ig-go">Make square</button>
+  </section>
+
+  <section id="panel-duo" class="panel" hidden>
+    <h2>2&times; collage</h2>
+    <p class="hint">Two photos stacked at a common width — a fat portrait.</p>
+    <label class="filebox">
+      <span class="slot-label">Top photo</span>
+      <input id="duo-file1" type="file" accept="image/*">
+    </label>
+    <label class="filebox">
+      <span class="slot-label">Bottom photo</span>
+      <input id="duo-file2" type="file" accept="image/*">
+    </label>
+    <button class="primary" data-act="make-duo" id="duo-go">Make collage</button>
+  </section>
+
+  <section id="panel-quad" class="panel" hidden>
+    <h2>4&times; collage</h2>
+    <p class="hint">Four photos in a 2&times;2 grid. All four must be landscape
+      (gives a landscape collage) or all portrait (gives a portrait collage).</p>
+    <label class="filebox"><span class="slot-label">Photo 1</span>
+      <input id="quad-file1" type="file" accept="image/*"></label>
+    <label class="filebox"><span class="slot-label">Photo 2</span>
+      <input id="quad-file2" type="file" accept="image/*"></label>
+    <label class="filebox"><span class="slot-label">Photo 3</span>
+      <input id="quad-file3" type="file" accept="image/*"></label>
+    <label class="filebox"><span class="slot-label">Photo 4</span>
+      <input id="quad-file4" type="file" accept="image/*"></label>
+    <button class="primary" data-act="make-quad" id="quad-go">Make collage</button>
+  </section>
+
+  <section id="panel-gallery" class="panel" hidden>
+    <h2>Gallery</h2>
+    <div id="gallery"></div>
+    <p id="gallery-empty" hidden>Nothing yet — make something in one of the tools.</p>
+    <button id="gallery-more" class="ghost" data-act="gallery-more" hidden>Load more</button>
+  </section>
+
+  <section id="result" class="panel" hidden>
+    <h2 id="result-title">Done</h2>
+    <img id="result-img" alt="result">
+    <p id="result-meta" class="muted"></p>
+    <div class="btnrow">
+      <button class="primary" data-act="share" id="result-share">Share</button>
+      <button class="ghost" data-act="copy-link" id="result-copy">Copy link</button>
+      <a id="result-open" target="_blank" rel="noopener noreferrer" href="#">Open</a>
+    </div>
+  </section>
+
 </main>
+
 <footer id="bottombar">
-  <form id="add-form">
-    <input id="new-text" type="text" maxlength="500" placeholder="Add something" autocomplete="off">
-    <button id="add-btn" type="submit">Add</button>
-  </form>
+  <nav>
+    <button class="tab" data-act="tab" data-tab="ig">IG</button>
+    <button class="tab" data-act="tab" data-tab="duo">2&times;</button>
+    <button class="tab" data-act="tab" data-tab="quad">4&times;</button>
+    <button class="tab" data-act="tab" data-tab="gallery">Gallery</button>
+  </nav>
 </footer>
+
+<section id="viewer-overlay" class="overlay" hidden>
+  <div class="sheet">
+    <img id="viewer-img" alt="collage preview">
+    <p id="viewer-meta" class="muted"></p>
+    <div class="btnrow">
+      <button class="primary" data-act="viewer-share">Share</button>
+      <button class="ghost" data-act="viewer-copy">Copy link</button>
+      <button class="ghost danger" data-act="viewer-delete">Delete</button>
+      <button class="ghost" data-act="viewer-close">Close</button>
+    </div>
+  </div>
+</section>
 
 <section id="confirm-overlay" class="overlay" hidden>
   <div class="sheet">
     <p id="confirm-text"></p>
-    <button id="confirm-yes" data-act="confirm-yes">Delete</button>
-    <button id="confirm-no" data-act="confirm-no">Cancel</button>
+    <div class="btnrow">
+      <button class="ghost danger" data-act="confirm-yes">Delete</button>
+      <button class="ghost" data-act="confirm-no">Cancel</button>
+    </div>
   </div>
 </section>
 

@@ -1,28 +1,37 @@
-"""DB tier: schema, CRUD, ordering."""
-from imager import db as dbmod
+from imager import db
 
 
-def test_seeds_and_empty(conn):
-    assert dbmod.list_items(conn) == []
+def test_add_get_roundtrip(conn):
+    row = db.add_image(conn, "ig", "abc123.jpg", 1080, 1080, '{"pad": "black"}')
+    assert row["id"] > 0 and row["kind"] == "ig" and row["width"] == 1080
+    assert db.get_image(conn, row["id"])["filename"] == "abc123.jpg"
+    assert db.get_image(conn, 99999) is None
 
 
-def test_add_and_list_newest_first(conn):
-    a = dbmod.add_item(conn, "first")
-    b = dbmod.add_item(conn, "second")
-    rows = dbmod.list_items(conn)
-    assert [r["id"] for r in rows] == [b["id"], a["id"]]
-    assert rows[0]["text"] == "second" and rows[0]["done"] == 0
+def test_list_newest_first(conn):
+    ids = [db.add_image(conn, "duo", f"{i}.jpg", 1080, 1620, "{}")["id"] for i in range(3)]
+    listed = db.list_images(conn)
+    assert [r["id"] for r in listed] == list(reversed(ids))
 
 
-def test_set_item_whitelist_and_get(conn):
-    it = dbmod.add_item(conn, "x")
-    assert dbmod.set_item(conn, it["id"], {"done": 1})["done"] == 1
-    assert dbmod.set_item(conn, it["id"], {})["text"] == "x"
-    assert dbmod.get_item(conn, it["id"])["done"] == 1
-    assert dbmod.get_item(conn, 9999) is None
+def test_keyset_paging_no_gaps_no_overlap(conn):
+    ids = [db.add_image(conn, "quad", f"{i}.jpg", 1080, 1080, "{}")["id"] for i in range(5)]
+    page1 = db.list_images(conn, limit=2)
+    page2 = db.list_images(conn, before_id=page1[-1]["id"], limit=2)
+    page3 = db.list_images(conn, before_id=page2[-1]["id"], limit=2)
+    seen = [r["id"] for r in page1 + page2 + page3]
+    assert seen == list(reversed(ids))            # exact, no dupes, no skips
+    assert db.list_images(conn, before_id=99999) == []
 
 
-def test_delete_returns_whether_it_existed(conn):
-    it = dbmod.add_item(conn, "bye")
-    assert dbmod.delete_item(conn, it["id"]) is True
-    assert dbmod.delete_item(conn, it["id"]) is False
+def test_limit_is_clamped(conn):
+    for i in range(3):
+        db.add_image(conn, "ig", f"{i}.jpg", 10, 10, "{}")
+    assert len(db.list_images(conn, limit=0)) == 1       # clamped up to 1
+    assert len(db.list_images(conn, limit=99999)) == 3   # clamped to 500, only 3 exist
+
+
+def test_delete_returns_filename_once(conn):
+    row = db.add_image(conn, "ig", "del.jpg", 10, 10, "{}")
+    assert db.delete_image(conn, row["id"]) == "del.jpg"
+    assert db.delete_image(conn, row["id"]) is None     # second delete: nothing

@@ -49,6 +49,9 @@ def test_every_js_id_exists_in_template(html, js):
 def test_every_data_act_has_a_handler(js):
     emitted = set(re.findall(r'data-act="([\w-]+)"', js)) | set(
         re.findall(r"""dataset\.act\s*=\s*['"]([\w-]+)['"]""", js))
+    # data-act in the TEMPLATE is emitted too — a static button nobody wired
+    emitted |= set(re.findall(r'data-act="([\w-]+)"',
+                              TPL.read_text(encoding="utf-8")))
     handled = set(re.findall(r"""case\s+['"]([\w-]+)['"]""", js)) | set(
         re.findall(r"""act\s*===?\s*['"]([\w-]+)['"]""", js))
     orphans = emitted - handled

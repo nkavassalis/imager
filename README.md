@@ -1,55 +1,76 @@
 # Imager
 
-<One paragraph: what it is and who it's for. Plain prose, no marketing.>
+A small phone-first photo toolkit you run on your own machine and install on your
+phone's home screen. Upload a photo, get one of three ready-to-share outputs, and
+send it to another app — either through the native share sheet or a plain link
+anyone can open. No accounts, no editing UI, nothing leaves your network.
 
 ## What it does
 
-- <user-visible behaviour, in the order someone would discover it>
+- **Resize for IG** — pick a photo and a pad colour (black or white); it comes
+  back padded to a 1080×1080 square so Instagram accepts a landscape shot as a
+  feed post.
+- **2× collage** — pick two photos; they stack vertically at a common width
+  (1080 px) into one fat-portrait image.
+- **4× collage** — pick four photos, all landscape or all portrait (mixing is
+  rejected with a clear message); they tile into a 2×2 grid — landscape in,
+  landscape collage out; portrait in, portrait collage out.
+- Every result gets a **gallery entry**, a **share link** (`/i/<id>` — a simple
+  page that opens in any app, with a download button), and a **Share** button
+  that hands the actual JPEG to the iOS share sheet when installed to the home
+  screen (falls back to copying the link).
+- Created images are retained on the server. Uploaded originals are not stored.
 
 ## Requirements
 
-- Python 3.11+ (SQLite WAL, `zoneinfo`)
-- <ffmpeg / external tools, if any>
+- Python 3.11+ (Flask + Pillow only at runtime)
 
 ## Setup
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env      # fill in the values you actually have
-.venv/bin/python run.py
+.venv/bin/python run.py            # serves on 0.0.0.0:8124
 ```
 
-Open <URL>. <First-run state: what's seeded, what's empty.>
+Open `http://<machine>:8124/` from a device on your network/VPN. First run shows
+the IG tool with an empty gallery.
 
 ## Configuration
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `<ENV>` | <default> | <what it does, where it's read> |
+| `--host` | `0.0.0.0` | Bind address. The app has **no auth** — keep it behind your VPN/LAN (deliberate, see AGENTS.md). |
+| `--port` | `8124` | HTTP port. |
+| `--db` | `data/imager.sqlite` | SQLite database (WAL). |
+| `--data-dir` | `data/images` | Where created JPEGs live. Gitignored; treat as personal data. |
 
-<Where config lives (file vs env), what is secret, and how secrets are masked in the UI.>
+No secrets, no `.env` needed.
 
-## Deployment
+## Installing on your iPhone
 
-<How it runs where it matters: the systemd unit / nohup loop / container, the
-perimeter (WireGuard/Tailscale/Caddy), and why the app itself has no auth.>
+1. With your VPN connected, open the app's URL in Safari.
+2. Share → **Add to Home Screen**. It launches as a standalone dark app.
+3. In the installed app, **Share** sends the real JPEG to Messages/Mail/etc.;
+   in a browser tab it copies the share link instead.
 
 ## Tests
 
 ```bash
+.venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest          # hermetic tier
-.venv/bin/python -m pytest -m ui    # Playwright + headless Chromium
+.venv/bin/python -m pytest -m ui    # Playwright + headless Chromium (port 8124 must be free)
 ```
 
 The ui tier auto-skips when Chromium isn't installed. To install it once:
-`.venv/bin/pip install playwright==<pinned> && .venv/bin/playwright install chromium`.
+`.venv/bin/pip install playwright==1.63.0 && .venv/bin/playwright install chromium`.
 
 ## Notes for contributors
 
-See `AGENTS.md` for the architecture, invariants, and the decisions that must not be
-undone casually.
+See `AGENTS.md` for the architecture, invariants, and the decisions that must not
+be undone casually (in particular: the plain PWA head, the no-auth perimeter
+model, and the orientation rule for the 4× collage).
 
 ## License
 
-<MIT unless Nick says otherwise.>
+Proprietary — all rights reserved (personal project) unless Nick says otherwise.
