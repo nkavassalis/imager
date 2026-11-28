@@ -462,19 +462,20 @@ def test_motion_picker_is_video_only(client):
     assert m and m.group(1) == "video/*"
 
 
-def test_shortcut_link_only_when_the_signed_file_exists(client, app):
+def test_shortcut_is_served_and_linked(client, app):
+    """The signed Shortcut is checked in; the Motion tab links it."""
     import os
 
     from imager import web
-    path = os.path.join(app.static_folder, web.SHORTCUT_FILE)
-    if os.path.exists(path):
-        pytest.skip("a real signed shortcut is installed in this checkout")
+    assert os.path.isfile(os.path.join(app.static_folder, web.SHORTCUT_FILE))
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="shortcut-link"' in html and "Imager%20Motion%20Still.shortcut" in html
+    r = client.get("/static/shortcut/Imager%20Motion%20Still.shortcut")
+    assert r.status_code == 200 and r.data[:4] == b"AEA1"      # Apple signed archive
+    r.close()
+
+
+def test_shortcut_link_hidden_without_the_file(client, monkeypatch):
+    from imager import web
+    monkeypatch.setattr(web, "SHORTCUT_FILE", "shortcut/missing.shortcut")
     assert 'id="shortcut-link"' not in client.get("/").get_data(as_text=True)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    try:
-        open(path, "wb").close()
-        html = client.get("/").get_data(as_text=True)
-        assert 'id="shortcut-link"' in html and "Imager%20Motion%20Still.shortcut" in html
-    finally:
-        os.remove(path)
-        os.rmdir(os.path.dirname(path))

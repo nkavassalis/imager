@@ -17,7 +17,7 @@ from . import imageops, motion
 APP_NAME = "Imager"
 MAX_UPLOAD_BYTES = imageops.MAX_INPUT_BYTES          # per still photo
 MAX_MOTION_UPLOAD_BYTES = motion.MAX_MOTION_BYTES     # per motion clip
-SHORTCUT_FILE = "shortcut/Imager Motion Still.shortcut"   # signed on a Mac; gitignored
+SHORTCUT_FILE = "shortcut/Imager Motion Still.shortcut"   # signed on a Mac, checked in
 MOTION_QUEUE = 3                                      # motion jobs running + waiting
 MIME = {".jpg": "image/jpeg", ".gif": "image/gif", ".mp4": "video/mp4"}
 KIND_TITLES = {"ig": "IG square", "duo": "2× collage", "quad": "4× collage",

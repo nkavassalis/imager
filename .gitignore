@@ -51,7 +51,5 @@ tests/screenshots/
 imager.log
 .no-serve
 
-# signed iOS Shortcut (made on a Mac by scripts/sign-shortcut.sh). Ignored: a
-# signature can carry the signer's Apple identity, and tracked files are public-forever.
-imager/static/shortcut/
+# Shortcut build scratch (the SIGNED file in imager/static/shortcut/ is tracked)
 build/

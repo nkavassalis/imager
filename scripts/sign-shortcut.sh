@@ -8,8 +8,10 @@
 #
 # Needs only this script + make_shortcut.py next to it (stdlib python3).
 # `--mode anyone` has Apple's servers sign it, so any iPhone can import it.
-# The signed file is gitignored: the signature can carry the signer's Apple
-# identity, and tracked files in this repo are public-forever.
+# The signed file is checked in (imager/static/shortcut/). Anyone-mode
+# signatures carry only an opaque Apple-issued id — inspect before committing
+# a re-sign (openssl x509 on the AEA1 SigningCertificateChain); NEVER commit a
+# people-who-know-me signature, which embeds contact identity.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 name="Imager Motion Still"

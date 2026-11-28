@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — 2026-11-28
+
+- The signed **Imager Motion Still** Shortcut is checked in and served at
+  `/static/shortcut/`; the Motion tab links it.
+
 ## 0.2.0 — 2026-11-28
 
 - **Motion stills** — new tool, an open implementation of Google Research's

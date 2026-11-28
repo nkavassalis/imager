@@ -42,7 +42,7 @@ imager/static/manifest.webmanifest + icons (generated)
 scripts/make_icons.py      regenerate favicon/apple-touch/manifest icons (Pillow)
 scripts/make_shortcut.py   generate the UNSIGNED iOS Shortcut (stdlib plist)
 scripts/sign-shortcut.sh   Mac-only: build + `shortcuts sign` + optional scp back
-imager/static/shortcut/    gitignored: the signed .shortcut, served if present
+imager/static/shortcut/    the SIGNED .shortcut (tracked; Motion tab links it if present)
 scripts/serve-loop.sh      supervised loop (no-init box); honours .no-serve
 scripts/gate.sh            the REAL push gate (both tiers + lint + secret scan)
 scripts/secret-scan.sh     staged/range secret scan
@@ -166,8 +166,13 @@ hermetic tier takes ~1 min — most of it is the motion tests encoding real clip
   it on a Mac (`--mode anyone`, iCloud Apple ID, no developer account) and can
   scp it into `imager/static/shortcut/`; the Motion tab links it only when
   the file exists. The server address is an **import question** (asked at
-  install), never in the file. The signed file is **gitignored**: its
-  signature may carry the signer's Apple identity (public-forever rule).
+  install), never in the file. The signed file **is checked in** (Nick,
+  2026-11-28) after inspection: an AEA1 archive whose signing chain is
+  Apple Root G3 → System Integration CA 4 → a leaf whose only subject is an
+  opaque hex CN (no name, email or phone; its one private extension is NULL).
+  Re-inspect before committing a re-signed file — `people-who-know-me` mode
+  embeds contact identity and must never be committed. The leaf cert expires
+  2027-12-21; fresh installs may be refused after that — re-sign before then.
 - **Fully locked, not smoothed.** Motion Stills' look is a *static* virtual
   camera. When the lock needs too much crop (< `GOOD_CROP` edge fraction),
   the shakiest end is trimmed first; below `MIN_CROP` it is an honest 400,
