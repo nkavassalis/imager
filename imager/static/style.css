@@ -5,7 +5,7 @@
 :root {
   --bg: #141312; --fg: #ece9e4; --muted: #9a958e; --line: #2c2a28;
   --accent: #7fc79f; --accent-ink: #0d1a12; --danger: #e0796c; --sheet: #1d1b1a;
-  --bottombar-h: 3.4rem;
+  --bottombar-h: 4.1rem;
 }
 
 /* Load-bearing: hides must be honest. Keep this rule. */
@@ -37,7 +37,12 @@ body {
   padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 100vh + 100dvh)); }
 #bottombar nav { display: flex; height: var(--bottombar-h); }
 .tab { flex: 1; border: 0; background: none; color: var(--muted); font: inherit;
-       font-size: 16px; border-top: 2px solid transparent; }
+       font-size: 16px; border-top: 2px solid transparent;
+       /* iPhone feel (Nick, 2026-11-28): tabs sat too close to the home-indicator
+          swipe zone — taller bar (--bottombar-h) + label lifted off the bottom.
+          No env() here: #bottombar's own padding-bottom already absorbs the
+          safe area, and stacking both overpads on device. */
+       padding: .75rem 0; }
 .tab.active { color: var(--accent); border-top-color: var(--accent); }
 
 .panel h2 { font-size: 1rem; margin: .2rem 0 .3rem; }
@@ -55,7 +60,7 @@ input[type="file"] { width: 100%; color: var(--muted); }
 .padopts legend { font-size: .8rem; color: var(--muted); padding: 0 .3rem; }
 .padopts label { margin-right: 1rem; }
 
-button.primary { display: block; width: 100%; padding: .65rem .9rem; border: 0;
+button.primary { display: block; width: 100%; padding: .85rem .9rem; border: 0;
   border-radius: 10px; background: var(--accent); color: var(--accent-ink);
   font-size: 16px; font-weight: 600; }
 button.primary[disabled] { opacity: .6; }

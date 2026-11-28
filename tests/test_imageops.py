@@ -67,6 +67,20 @@ def test_ig_accepts_portrait_input_too():
     assert pixel(out, (5, 540)) == (0, 0, 0)            # side bars
 
 
+def test_heic_uploads_decode():
+    """Regression (2026-11-28, real iPhone): an unregistered HEIC opens via
+    Pillow's MPO plugin as format 'MPO' and got rejected. pillow-heif must be
+    registered so HEIC is a first-class input."""
+    import pytest
+    pytest.importorskip("pillow_heif", reason="pillow-heif is in requirements.txt")
+    from helpers import heic
+    data = heic(1600, 1200)
+    img = imageops.load_image(data, "photo")
+    assert img.size == (1600, 1200) and img.mode == "RGB"
+    out = imageops.resize_for_ig(data, "black")
+    assert size_of(out) == (1080, 1080)
+
+
 # --- collage_two ---------------------------------------------------------------
 
 def test_duo_stack_dimensions():

@@ -225,3 +225,14 @@ def test_deleted_id_is_never_reassigned(client):
     with Image.open(BytesIO(body)) as im:
         px = im.convert("RGB").getpixel((540, 540))
     assert abs(px[2] - 201) < 10 and abs(px[0] - 31) < 10, "served the OLD cached bytes"
+
+
+def test_api_accepts_heic_upload(client):
+    """The real iPhone sent a HEIC; it must create, not 400 'unsupported format MPO'."""
+    import pytest
+    pytest.importorskip("pillow_heif", reason="pillow-heif is in requirements.txt")
+    from helpers import heic
+    r = client.post("/api/ig", data=one("file", heic(1600, 1200), "IMG_0001.heic"),
+                    content_type="multipart/form-data")
+    assert r.status_code == 201
+    assert r.get_json()["image"]["width"] == 1080

@@ -70,7 +70,7 @@ Open `http://<host>:8124/`. First run: empty gallery, three tool tabs.
 .venv/bin/python -m ruff check .        # lint (also in the gate)
 ```
 
-Current state: 58 hermetic passing + 1 intentional skip (theme contract —
+Current state: 59 hermetic passing + 1 intentional skip (theme contract —
 dark-only app), 10 browser tests passing, ruff clean. Python 3.12 / Flask 3.x /
 Chromium (Playwright 1.63.0, chromium-1243 cache).
 
@@ -101,10 +101,18 @@ Chromium (Playwright 1.63.0, chromium-1243 cache).
 - **EXIF orientation is applied on upload** (`ImageOps.exif_transpose`) — iPhone
   photos ship sideways-with-a-tag; skipping this rotates collages invisibly.
   Test: `test_exif_orientation_is_applied`.
-- **HEIC is not decoded.** Safari converts HEIC→JPEG on `<input type=file>`
-  upload in the normal flow, so the PWA works from the photo library; picking a
-  raw `.heic` from Files gives a clean 400. If that ever bites, the fix is
-  `pillow-heif` in `load_image`, nothing else.
+- **HEIC/HEIF is a first-class input** via `pillow-heif` (Nick approved as the
+  fix for the launch-day report, 2026-11-28). The trap that produced it: iOS
+  usually transcodes HEIF→JPEG on `<input type=file>` upload, but not always
+  (Files app, some edited shots) — and **without the HEIF opener registered,
+  Pillow's MPO plugin claims the HEIF `ftyp` box**, so a plain HEIC opened as
+  format `"MPO"` and our whitelist rejected it with a message no one could
+  decode ("unsupported format MPO"). `pillow_heif.register_heif_opener()` at
+  `imageops` import fixes both the detection and the decode; `"MPO"` is also
+  accepted (it is a JPEG-family format). Regression tests write a real HEIC
+  with pillow-heif (`helpers.heic`) and push it through the API.
+  If HEIF ever stops decoding, check the registration runs BEFORE any
+  `Image.open` — import order is the whole ballgame.
 - **Outputs are retained forever (for now)** — uploads are never stored, only
   composites. See TODOs for the maintenance sweep.
 - **Share link = `/i/<id>` server-rendered page** (not an SPA hash route) so any
@@ -186,7 +194,8 @@ from the template before granting any tools.
 - Gallery has no pull-to-refresh; it refetches on tab entry and after creates.
 - 4× collage tile aspect is the median of four — extreme aspect mixes (e.g. one
   21:9 among 4:3s) crop the outliers more than you might like. Deliberate.
-- HEIC-from-Files uploads 400 with a hint (see design decision).
+- HEIC is decoded via pillow-heif (see design decision); an exotic container
+  (HEVC Live-Photo `.mov`, ProRAW `.dng`) still 400s with a format hint.
 
 ## Testing limitations / unverified
 

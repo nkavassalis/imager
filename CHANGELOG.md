@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 — 2026-11-28
+
+- **HEIC/HEIF uploads work** (real-iPhone report: "unsupported format MPO").
+  iOS sometimes uploads the raw HEIF; without a HEIF opener Pillow's MPO
+  plugin claims the container and the whitelist rejected it. `pillow-heif` is
+  now a runtime dep and registered at import; HEIC + MPO accepted, regression
+  tests write real HEIC bytes.
+- iPhone ergonomics (Nick): taller bottom tab bar (labels lifted off the
+  home-indicator swipe zone) and taller primary buttons.
+
 ## 0.1.1 — 2026-11-28
 
 - **Fix: deleting then creating an image returned the deleted one.** SQLite

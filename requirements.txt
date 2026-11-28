@@ -1,2 +1,3 @@
 Flask>=3.0
 pillow>=10        # runtime: all compositing (imageops.py) and the icon generator
+pillow-heif>=0.16  # runtime: iPhone HEIC/HEIF decoding (without it Pillow reports HEIC as "MPO")

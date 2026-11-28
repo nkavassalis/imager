@@ -16,11 +16,20 @@ import io
 
 from PIL import Image, ImageOps
 
+try:  # iPhone HEIC/HEIF. Without this, Pillow's MPO plugin claims the HEIF
+      # ftyp box and a plain HEIC opens as format "MPO" — the 2026-11-28
+      # "unsupported format MPO" report from the real iPhone. Registering the
+      # HEIF opener makes Image.open report "HEIF" and decode it properly.
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+except ImportError:  # pragma: no cover - dependency ships in requirements.txt
+    pass
+
 MAX_EDGE = 1080                 # canonical output width/height unit
 JPEG_QUALITY = 90
 MAX_INPUT_PIXELS = 60_000_000   # decompression-bomb guard (PIL default is ~89M; ours is tighter)
 MAX_INPUT_BYTES = 25 * 1024 * 1024
-ACCEPTED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF"}
+ACCEPTED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "HEIF", "MPO"}
 PAD_COLORS = {"black": (0, 0, 0), "white": (255, 255, 255)}
 
 
@@ -42,7 +51,7 @@ def load_image(data: bytes, label: str = "image") -> Image.Image:
             if fmt not in ACCEPTED_FORMATS:
                 raise ImageError(
                     f"{label}: unsupported format {fmt or '?'} "
-                    "(use JPEG, PNG or WEBP; iPhone HEIC is normally converted by Safari on upload)")
+                    "(use JPEG, PNG, WEBP or HEIC)")
             probe.load()
     except ImageError:
         raise
